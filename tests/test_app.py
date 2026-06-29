@@ -61,6 +61,7 @@ class LabManagementSmokeTest(unittest.TestCase):
             "使用單位": "電機工程學系",
             "使用人": "林政宏",
             "存置地點": "機電大樓TB511",
+            "備註": "可填寫任意補充內容",
         }
 
     def test_homepage_requires_login_and_admin_can_login(self):
@@ -108,6 +109,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(len(assets), 1)
         self.assertEqual(assets[0]["上傳者"], "admin")
         self.assertEqual(assets[0]["財產名稱"], "個人電腦")
+        self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
 
         asset_id = assets[0]["id"]
         response = self.client.get(f"/assets/{asset_id}")
@@ -121,6 +123,53 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.post(f"/admin/assets/{asset_id}/delete", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(lab_app.load_assets(), [])
+
+
+    def test_admin_can_create_asset_from_single_json_without_photos(self):
+        self.login()
+        payload = self.sample_asset()
+        payload.update(
+            {
+                "id": "should-not-be-used",
+                "photos": [{"filename": "ignored.jpg", "path": "photos/ignored.jpg"}],
+                "不存在欄位": "會被忽略",
+            }
+        )
+        response = self.client.post(
+            "/admin/assets/new",
+            data={
+                "mode": "json",
+                "json_file": (BytesIO(json.dumps(payload, ensure_ascii=False).encode("utf-8")), "asset.json"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        assets = lab_app.load_assets()
+        self.assertEqual(len(assets), 1)
+        self.assertNotEqual(assets[0]["id"], "should-not-be-used")
+        self.assertEqual(assets[0]["photos"], [])
+        self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
+        self.assertNotIn("不存在欄位", assets[0])
+
+    def test_loading_existing_assets_adds_missing_note_field(self):
+        lab_app.write_json(
+            lab_app.ASSETS_FILE,
+            [
+                {
+                    "id": "old-asset",
+                    "建立日期": "",
+                    "上傳者": "admin",
+                    "修改日期": "",
+                    "修改者": "admin",
+                    "photos": [],
+                    "財產名稱": "舊資料",
+                }
+            ],
+        )
+        assets = lab_app.load_assets()
+        self.assertEqual(assets[0]["備註"], "")
+        self.assertIn("備註", lab_app.read_json(lab_app.ASSETS_FILE, [])[0])
 
     def test_admin_can_import_user_upload_json_without_system_fields(self):
         self.login()
@@ -137,6 +186,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["上傳者"], "admin")
         self.assertEqual(assets[0]["photos"], [])
         self.assertEqual(assets[0]["財產編號"], "3140101-003")
+        self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
 
 
 if __name__ == "__main__":

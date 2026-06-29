@@ -11,9 +11,13 @@
 <form class="asset-form" method="post" enctype="multipart/form-data">
   <div class="form-grid">
     {% for field in asset_fields %}
-      <label>
+      <label class="{% if field == '備註' %}wide-field{% endif %}">
         <span>{{ field }}</span>
-        <input name="{{ field }}" value="{{ asset.get(field, '') }}">
+        {% if field == '備註' %}
+          <textarea name="{{ field }}" rows="5">{{ asset.get(field, '') }}</textarea>
+        {% else %}
+          <input name="{{ field }}" value="{{ asset.get(field, '') }}">
+        {% endif %}
       </label>
     {% endfor %}
   </div>
@@ -26,4 +30,19 @@
     <a class="button ghost" href="{{ url_for('admin_dashboard') }}">取消</a>
   </div>
 </form>
+
+{% if allow_json_upload %}
+<section class="section-block">
+  <h2>用 JSON 新增</h2>
+  <p>此功能只支援單筆財產 JSON，不支援圖片。照片需要建立財產後，再到編輯頁手動上傳。</p>
+  <form class="upload-panel compact" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="mode" value="json">
+    <label class="file-field">
+      <span>選擇 JSON 檔案</span>
+      <input type="file" name="json_file" accept=".json,application/json" required>
+    </label>
+    <button class="button primary" type="submit">用 JSON 新增</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

@@ -122,7 +122,7 @@ label span {
   font-size: 14px;
 }
 
-input, select {
+input, select, textarea {
   width: 100%;
   min-height: 38px;
   padding: 8px 10px;
@@ -131,6 +131,11 @@ input, select {
   background: #fff;
   color: var(--text);
   font: inherit;
+}
+
+textarea {
+  min-height: 118px;
+  resize: vertical;
 }
 
 .table-wrap {
@@ -203,6 +208,16 @@ tr:last-child td { border-bottom: 0; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 16px;
+}
+
+.wide-field {
+  grid-column: 1 / -1;
+}
+
+.upload-panel.compact {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
 }
 
 .file-field { display: block; margin-bottom: 16px; }

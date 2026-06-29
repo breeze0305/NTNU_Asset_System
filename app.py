@@ -51,6 +51,7 @@ ASSET_FIELDS = [
     "使用單位",
     "使用人",
     "存置地點",
+    "備註",
 ]
 
 LIST_FIELDS = [
@@ -115,10 +116,35 @@ def write_json(path: Path, data) -> None:
     tmp.replace(path)
 
 
+def ensure_asset_defaults(asset: dict) -> bool:
+    changed = False
+    for field in ASSET_FIELDS:
+        if field not in asset:
+            asset[field] = ""
+            changed = True
+    if "photos" not in asset or not isinstance(asset.get("photos"), list):
+        asset["photos"] = []
+        changed = True
+    return changed
+
+
 def load_assets() -> list[dict]:
     ensure_storage()
     data = read_json(ASSETS_FILE, [])
-    return data if isinstance(data, list) else []
+    if not isinstance(data, list):
+        return []
+
+    changed = False
+    assets = []
+    for item in data:
+        if not isinstance(item, dict):
+            changed = True
+            continue
+        changed = ensure_asset_defaults(item) or changed
+        assets.append(item)
+    if changed:
+        save_assets(assets)
+    return assets
 
 
 def save_assets(assets: list[dict]) -> None:
@@ -332,6 +358,9 @@ def admin_dashboard():
 @admin_required
 def asset_new():
     if request.method == "POST":
+        if request.form.get("mode") == "json":
+            return asset_new_from_json()
+
         asset = asset_from_form()
         save_uploaded_photos(asset, request.files.getlist("photos"))
         assets = load_assets()
@@ -339,7 +368,30 @@ def asset_new():
         save_assets(assets)
         flash("已新增財產。", "success")
         return redirect(url_for("asset_detail", asset_id=asset["id"]))
-    return render_template("form.html", asset={}, title="新增財產")
+    return render_template("form.html", asset={}, title="新增財產", allow_json_upload=True)
+
+
+def asset_new_from_json():
+    upload = request.files.get("json_file")
+    if not upload or not upload.filename:
+        flash("請選擇單筆財產 JSON 檔案。", "warning")
+        return redirect(url_for("asset_new"))
+    try:
+        payload = json.load(upload.stream)
+    except json.JSONDecodeError:
+        flash("JSON 格式錯誤，請確認檔案內容。", "error")
+        return redirect(url_for("asset_new"))
+    if not isinstance(payload, dict):
+        flash("新增財產只支援單筆 JSON 物件；多筆資料請使用匯入頁。", "warning")
+        return redirect(url_for("asset_new"))
+
+    asset = normalize_asset(payload, uploader=session.get("username", "admin"))
+    asset["photos"] = []
+    assets = load_assets()
+    assets.append(asset)
+    save_assets(assets)
+    flash("已用 JSON 新增財產。照片請後續到編輯頁手動上傳。", "success")
+    return redirect(url_for("asset_detail", asset_id=asset["id"]))
 
 
 @app.route("/admin/assets/<asset_id>/edit", methods=["GET", "POST"])
@@ -357,7 +409,7 @@ def asset_edit(asset_id: str):
         save_assets(assets)
         flash("已更新財產。", "success")
         return redirect(url_for("asset_detail", asset_id=asset_id))
-    return render_template("form.html", asset=asset, title="編輯財產")
+    return render_template("form.html", asset=asset, title="編輯財產", allow_json_upload=False)
 
 
 @app.post("/admin/assets/<asset_id>/delete")
