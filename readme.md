@@ -282,7 +282,7 @@ Excel 第 1 列為分類標題「財產」，第 2 列為實際欄位名稱。�
 conda run -n flask python app.py
 ```
 
-啟動後可開啟：`http://localhost:5000`
+啟動後可開啟：`http://localhost:5007`
 
 ### 預設管理員帳號
 
