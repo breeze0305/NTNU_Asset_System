@@ -54,7 +54,10 @@ ASSET_FIELDS = [
     "備註",
 ]
 
+INDEX_FIELD = "index"
+
 LIST_FIELDS = [
+    INDEX_FIELD,
     "財產編號",
     "財產分號",
     "財產名稱",
@@ -68,7 +71,7 @@ LIST_FIELDS = [
 STATUS_FIELD = "狀態"
 STATUS_DEFAULT = "使用中"
 STATUS_OPTIONS = ["使用中", "報廢"]
-FILTER_FIELDS = ASSET_FIELDS + [STATUS_FIELD]
+FILTER_FIELDS = [INDEX_FIELD] + ASSET_FIELDS + [STATUS_FIELD]
 FILTER_OPERATORS = [
     ("contains", "包含"),
     ("equals", "等於"),
@@ -77,8 +80,8 @@ FILTER_OPERATORS = [
     ("lt", "小於"),
     ("lte", "小於等於"),
 ]
-NUMERIC_FILTER_FIELDS = {"數量", "金額", "使用年限"}
-SYSTEM_FIELDS = ["id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
+NUMERIC_FILTER_FIELDS = {INDEX_FIELD, "數量", "金額", "使用年限"}
+SYSTEM_FIELDS = [INDEX_FIELD, "id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
 
 
@@ -156,6 +159,15 @@ def write_json(path: Path, data) -> None:
     tmp.replace(path)
 
 
+def reindex_assets(assets: list[dict]) -> bool:
+    changed = False
+    for index, asset in enumerate(assets, start=1):
+        if asset.get(INDEX_FIELD) != index:
+            asset[INDEX_FIELD] = index
+            changed = True
+    return changed
+
+
 def ensure_asset_defaults(asset: dict) -> bool:
     changed = False
     for field in ASSET_FIELDS:
@@ -186,12 +198,14 @@ def load_assets() -> list[dict]:
             continue
         changed = ensure_asset_defaults(item) or changed
         assets.append(item)
+    changed = reindex_assets(assets) or changed
     if changed:
         save_assets(assets)
     return assets
 
 
 def save_assets(assets: list[dict]) -> None:
+    reindex_assets(assets)
     write_json(ASSETS_FILE, assets)
 
 
@@ -262,6 +276,7 @@ def normalize_asset(raw: dict, *, existing: dict | None = None, uploader: str = 
     photos = existing.get("photos", []) if existing else []
 
     asset = {
+        INDEX_FIELD: existing.get(INDEX_FIELD, "") if existing else "",
         "id": existing.get("id") if existing else uuid4().hex,
         "建立日期": created_at or now_text(),
         "上傳者": created_by or uploader,

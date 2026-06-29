@@ -108,6 +108,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
+        self.assertIn("<th>index</th>", page)
+        self.assertIn("<td>1</td>", page)
         for field in ["數量", "金額", "保管人", "使用人"]:
             self.assertNotIn(f"<th>{field}</th>", page)
         self.assertNotIn("37000", page)
@@ -116,7 +118,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get(f"/assets/{asset['id']}")
         self.assertEqual(response.status_code, 200)
         detail_page = response.get_data(as_text=True)
-        for field in ["數量", "金額", "保管人", "使用人"]:
+        for field in ["數量", "金額", "保管人", "使用人", "index"]:
             self.assertIn(field, detail_page)
         self.assertIn("37000", detail_page)
         self.assertIn("陳怡韵", detail_page)
@@ -148,6 +150,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         remaining = lab_app.load_assets()
         self.assertEqual(len(remaining), 1)
         self.assertEqual(remaining[0]["財產編號"], "KEEP-1")
+        self.assertEqual(remaining[0]["index"], 1)
 
     def test_bulk_delete_requires_a_selection(self):
         self.login()
@@ -254,6 +257,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["財產名稱"], "個人電腦")
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
         self.assertEqual(assets[0]["狀態"], "使用中")
+        self.assertEqual(assets[0]["index"], 1)
 
         asset_id = assets[0]["id"]
         response = self.client.get(f"/assets/{asset_id}")
@@ -310,6 +314,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         payload.update(
             {
                 "id": "should-not-be-used",
+                "index": 999,
                 "photos": [{"filename": "ignored.jpg", "path": "photos/ignored.jpg"}],
                 "不存在欄位": "會被忽略",
             }
@@ -328,6 +333,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(len(assets), 1)
         self.assertNotEqual(assets[0]["id"], "should-not-be-used")
         self.assertEqual(assets[0]["photos"], [])
+        self.assertEqual(assets[0]["index"], 1)
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
         self.assertEqual(assets[0]["狀態"], "使用中")
         self.assertNotIn("不存在欄位", assets[0])
@@ -361,6 +367,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         assets = lab_app.load_assets()
         self.assertEqual(len(assets), 2)
         self.assertEqual(assets[0]["photos"], [])
+        self.assertEqual([asset["index"] for asset in assets], [1, 2])
         self.assertEqual(assets[1]["財產編號"], "3140101-004")
         self.assertEqual(assets[1]["備註"], "第二筆備註")
         self.assertEqual(assets[1]["取得日期"], lab_app.today_asset_date())
@@ -385,6 +392,7 @@ class LabManagementSmokeTest(unittest.TestCase):
             ],
         )
         assets = lab_app.load_assets()
+        self.assertEqual(assets[0]["index"], 1)
         self.assertEqual(assets[0]["備註"], "無")
         self.assertEqual(assets[0]["狀態"], "使用中")
         self.assertEqual(assets[0]["取得日期"], lab_app.today_asset_date())
@@ -392,7 +400,9 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["金額"], "0")
         self.assertEqual(assets[0]["使用人"], "林政宏")
         self.assertEqual(assets[0]["存置地點"], "aiot-lab")
-        self.assertIn("備註", lab_app.read_json(lab_app.ASSETS_FILE, [])[0])
+        saved_asset = lab_app.read_json(lab_app.ASSETS_FILE, [])[0]
+        self.assertIn("備註", saved_asset)
+        self.assertEqual(saved_asset["index"], 1)
 
     def test_admin_can_import_user_upload_json_without_system_fields(self):
         self.login()
