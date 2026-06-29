@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.env
+.venv/
+instance/
+.flaskenv
+.DS_Store
+# Runtime data
+data/assets.json
+data/users.json
+data/photos/*
+!data/photos/.gitkeep

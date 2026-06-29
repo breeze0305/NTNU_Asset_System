@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ asset.get('財產名稱', '財產詳細資料') }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ asset.get('財產名稱') or '未命名財產' }}</h1>
+    <p>{{ asset.get('財產編號', '') }}{% if asset.get('財產分號') %} / {{ asset.get('財產分號') }}{% endif %}</p>
+  </div>
+  {% if is_admin %}
+    <div class="button-row">
+      <a class="button" href="{{ url_for('asset_edit', asset_id=asset.id) }}">編輯</a>
+      <form action="{{ url_for('asset_delete', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要刪除這筆財產？');">
+        <button class="button danger" type="submit">刪除</button>
+      </form>
+    </div>
+  {% endif %}
+</section>
+
+<section class="detail-grid">
+  {% for field in asset_fields %}
+    <div class="detail-item">
+      <span>{{ field }}</span>
+      <strong>{{ asset.get(field, '') or ' ' }}</strong>
+    </div>
+  {% endfor %}
+</section>
+
+<section class="section-block">
+  <h2>照片</h2>
+  {% if asset.photos %}
+    <div class="photo-grid">
+      {% for photo in asset.photos %}
+        <figure class="photo-item">
+          <a href="{{ url_for('photo', asset_id=asset.id, filename=photo.path.split('/')[-1]) }}" target="_blank">
+            <img src="{{ url_for('photo', asset_id=asset.id, filename=photo.path.split('/')[-1]) }}" alt="{{ photo.filename }}">
+          </a>
+          <figcaption>{{ photo.filename }}</figcaption>
+          {% if is_admin %}
+            <form action="{{ url_for('photo_delete', asset_id=asset.id, photo_index=loop.index0) }}" method="post" onsubmit="return confirm('確定要刪除這張照片？');">
+              <button class="button danger small" type="submit">刪除照片</button>
+            </form>
+          {% endif %}
+        </figure>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted">尚未上傳照片。</p>
+  {% endif %}
+</section>
+
+<section class="section-block system-info">
+  <h2>系統資訊</h2>
+  <dl>
+    {% for field in system_fields if field != 'photos' %}
+      <div><dt>{{ field }}</dt><dd>{{ asset.get(field, '') }}</dd></div>
+    {% endfor %}
+  </dl>
+</section>
+{% endblock %}

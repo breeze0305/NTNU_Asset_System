@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}發生錯誤{% endblock %}
+{% block content %}
+<section class="empty-state">
+  <h1>{{ message }}</h1>
+  <a class="button" href="{{ url_for('index') }}">回到財產清單</a>
+</section>
+{% endblock %}

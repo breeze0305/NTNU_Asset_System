@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    <p>只填寫實驗室日常管理需要的核心欄位。</p>
+  </div>
+</section>
+
+<form class="asset-form" method="post" enctype="multipart/form-data">
+  <div class="form-grid">
+    {% for field in asset_fields %}
+      <label>
+        <span>{{ field }}</span>
+        <input name="{{ field }}" value="{{ asset.get(field, '') }}">
+      </label>
+    {% endfor %}
+  </div>
+  <label class="file-field">
+    <span>照片</span>
+    <input type="file" name="photos" accept="image/*" multiple>
+  </label>
+  <div class="button-row">
+    <button class="button primary" type="submit">儲存</button>
+    <a class="button ghost" href="{{ url_for('admin_dashboard') }}">取消</a>
+  </div>
+</form>
+{% endblock %}

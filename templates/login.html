@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}管理員登入{% endblock %}
+{% block content %}
+<section class="login-panel">
+  <h1>管理員登入</h1>
+  <form method="post">
+    <label>
+      <span>帳號</span>
+      <input name="username" autocomplete="username" required>
+    </label>
+    <label>
+      <span>密碼</span>
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button class="button primary" type="submit">登入</button>
+  </form>
+</section>
+{% endblock %}

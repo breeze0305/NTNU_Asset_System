@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}財產清單{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>財產清單</h1>
+    <p>目前共有 {{ assets|length }} 筆財產。</p>
+  </div>
+  {% if is_admin %}
+    <a class="button primary" href="{{ url_for('asset_new') }}">新增財產</a>
+  {% endif %}
+</section>
+
+<form class="toolbar" method="get" action="{{ url_for('index') }}">
+  <label>
+    <span>搜尋</span>
+    <input type="search" name="q" value="{{ query }}" placeholder="財產名稱、編號、使用人...">
+  </label>
+  <label>
+    <span>存置地點</span>
+    <select name="place">
+      <option value="">全部地點</option>
+      {% for item in places %}
+        <option value="{{ item }}" {% if item == place %}selected{% endif %}>{{ item }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button class="button" type="submit">套用</button>
+  <a class="button ghost" href="{{ url_for('index') }}">清除</a>
+</form>
+
+{% if assets %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% for field in list_fields %}
+            <th>{{ field }}</th>
+          {% endfor %}
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for asset in assets %}
+          <tr>
+            {% for field in list_fields %}
+              <td>{{ asset.get(field, '') }}</td>
+            {% endfor %}
+            <td class="actions"><a href="{{ url_for('asset_detail', asset_id=asset.id) }}">查看</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <section class="empty-state">
+    <h2>尚未建立財產資料</h2>
+    <p>請使用管理員帳號登入後，手動新增財產或匯入 JSON / ZIP。</p>
+  </section>
+{% endif %}
+{% endblock %}

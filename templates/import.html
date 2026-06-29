@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}匯入資料{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>匯入資料</h1>
+    <p>支援單筆或多筆 JSON，也支援包含 assets.json 與 photos/ 的 ZIP。</p>
+  </div>
+  <a class="button" href="{{ url_for('export_zip') }}">匯出 ZIP</a>
+</section>
+
+<form class="upload-panel" method="post" enctype="multipart/form-data">
+  <label class="file-field">
+    <span>選擇檔案</span>
+    <input type="file" name="file" accept=".json,.zip" required>
+  </label>
+  <button class="button primary" type="submit">開始匯入</button>
+</form>
+{% endblock %}
