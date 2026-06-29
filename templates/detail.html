@@ -16,6 +16,25 @@
   {% endif %}
 </section>
 
+<section class="section-block status-panel">
+  <h2>狀態</h2>
+  {% if is_admin %}
+    <form class="status-form" action="{{ url_for('asset_status_update', asset_id=asset.id) }}" method="post">
+      <label>
+        <span>目前狀態</span>
+        <select name="狀態">
+          {% for status in status_options %}
+            <option value="{{ status }}" {% if asset.get('狀態') == status %}selected{% endif %}>{{ status }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="button primary" type="submit">更新狀態</button>
+    </form>
+  {% else %}
+    <p class="status-text">{{ asset.get('狀態', '') }}</p>
+  {% endif %}
+</section>
+
 <section class="detail-grid">
   {% for field in asset_fields %}
     <div class="detail-item">

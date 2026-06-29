@@ -66,8 +66,22 @@ LIST_FIELDS = [
     "保管人",
     "使用人",
     "存置地點",
+    "狀態",
 ]
 
+STATUS_FIELD = "狀態"
+STATUS_DEFAULT = "使用中"
+STATUS_OPTIONS = ["使用中", "報廢"]
+FILTER_FIELDS = ASSET_FIELDS + [STATUS_FIELD]
+FILTER_OPERATORS = [
+    ("contains", "包含"),
+    ("equals", "等於"),
+    ("gt", "大於"),
+    ("gte", "大於等於"),
+    ("lt", "小於"),
+    ("lte", "小於等於"),
+]
+NUMERIC_FILTER_FIELDS = {"數量", "金額", "使用年限"}
 SYSTEM_FIELDS = ["id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
 
@@ -153,6 +167,9 @@ def ensure_asset_defaults(asset: dict) -> bool:
         if value is None or str(value).strip() == "":
             asset[field] = asset_field_default(field)
             changed = True
+    if asset.get(STATUS_FIELD) not in STATUS_OPTIONS:
+        asset[STATUS_FIELD] = STATUS_DEFAULT
+        changed = True
     if "photos" not in asset or not isinstance(asset.get("photos"), list):
         asset["photos"] = []
         changed = True
@@ -254,6 +271,7 @@ def normalize_asset(raw: dict, *, existing: dict | None = None, uploader: str = 
         "上傳者": created_by or uploader,
         "修改日期": now_text(),
         "修改者": uploader,
+        STATUS_FIELD: existing.get(STATUS_FIELD, STATUS_DEFAULT) if existing else STATUS_DEFAULT,
         "photos": photos if isinstance(photos, list) else [],
     }
     for field in ASSET_FIELDS:
@@ -319,22 +337,71 @@ def save_uploaded_photos(asset: dict, files) -> bool:
     return changed
 
 
-def visible_assets(query: str, place: str) -> list[dict]:
+def parse_number(value: str) -> float | None:
+    try:
+        return float(str(value).replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def parse_filter_conditions(args) -> list[dict]:
+    fields = args.getlist("filter_field")
+    operators = args.getlist("filter_op")
+    values = args.getlist("filter_value")
+    conditions = []
+    for field, operator, value in zip(fields, operators, values):
+        value = value.strip()
+        if field not in FILTER_FIELDS or operator not in {item[0] for item in FILTER_OPERATORS} or not value:
+            continue
+        conditions.append({"field": field, "op": operator, "value": value})
+    return conditions
+
+
+def asset_matches_condition(asset: dict, condition: dict) -> bool:
+    field = condition["field"]
+    operator = condition["op"]
+    expected = condition["value"]
+    actual = str(asset.get(field, ""))
+
+    if operator == "contains":
+        return expected.lower() in actual.lower()
+    if operator == "equals":
+        return actual == expected
+
+    actual_number = parse_number(actual)
+    expected_number = parse_number(expected)
+    if actual_number is None or expected_number is None:
+        return False
+    if operator == "gt":
+        return actual_number > expected_number
+    if operator == "gte":
+        return actual_number >= expected_number
+    if operator == "lt":
+        return actual_number < expected_number
+    if operator == "lte":
+        return actual_number <= expected_number
+    return False
+
+
+def visible_assets(query: str, filters: list[dict]) -> list[dict]:
     assets = load_assets()
     if query:
         lowered = query.lower()
         assets = [
             asset
             for asset in assets
-            if any(lowered in str(asset.get(field, "")).lower() for field in ASSET_FIELDS)
+            if any(lowered in str(asset.get(field, "")).lower() for field in FILTER_FIELDS)
         ]
-    if place:
-        assets = [asset for asset in assets if asset.get("存置地點", "") == place]
+    if filters:
+        assets = [asset for asset in assets if all(asset_matches_condition(asset, item) for item in filters)]
     return assets
 
 
-def places() -> list[str]:
-    return sorted({asset.get("存置地點", "") for asset in load_assets() if asset.get("存置地點", "")})
+def filter_rows(filters: list[dict], minimum_rows: int = 5) -> list[dict]:
+    rows = [dict(item) for item in filters]
+    while len(rows) < minimum_rows:
+        rows.append({"field": "存置地點", "op": "contains", "value": ""})
+    return rows
 
 
 @app.context_processor
@@ -343,6 +410,9 @@ def inject_globals():
         "asset_fields": ASSET_FIELDS,
         "list_fields": LIST_FIELDS,
         "system_fields": SYSTEM_FIELDS,
+        "filter_fields": FILTER_FIELDS,
+        "filter_operators": FILTER_OPERATORS,
+        "status_options": STATUS_OPTIONS,
         "current_user": current_user(),
         "is_admin": is_admin(),
     }
@@ -352,9 +422,9 @@ def inject_globals():
 @login_required
 def index():
     query = request.args.get("q", "").strip()
-    place = request.args.get("place", "").strip()
-    assets = visible_assets(query, place)
-    return render_template("index.html", assets=assets, query=query, place=place, places=places())
+    filters = parse_filter_conditions(request.args)
+    assets = visible_assets(query, filters)
+    return render_template("index.html", assets=assets, query=query, filters=filter_rows(filters))
 
 
 @app.get("/assets/<asset_id>")
@@ -463,6 +533,25 @@ def asset_edit(asset_id: str):
         flash("已更新財產。", "success")
         return redirect(url_for("asset_detail", asset_id=asset_id))
     return render_template("form.html", asset=asset, title="編輯財產", allow_json_upload=False)
+
+
+@app.post("/admin/assets/<asset_id>/status")
+@admin_required
+def asset_status_update(asset_id: str):
+    assets = load_assets()
+    asset = next((item for item in assets if item.get("id") == asset_id), None)
+    if not asset:
+        abort(404)
+    status = request.form.get(STATUS_FIELD, STATUS_DEFAULT)
+    if status not in STATUS_OPTIONS:
+        flash("不支援的財產狀態。", "error")
+        return redirect(url_for("asset_detail", asset_id=asset_id))
+    asset[STATUS_FIELD] = status
+    asset["修改日期"] = now_text()
+    asset["修改者"] = session.get("username", "admin")
+    save_assets(assets)
+    flash("已更新財產狀態。", "success")
+    return redirect(url_for("asset_detail", asset_id=asset_id))
 
 
 @app.post("/admin/assets/<asset_id>/delete")

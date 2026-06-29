@@ -22,6 +22,7 @@
           <th>財產名稱</th>
           <th>使用人</th>
           <th>存置地點</th>
+          <th>狀態</th>
           <th>修改日期</th>
           <th>操作</th>
         </tr>
@@ -33,6 +34,7 @@
             <td>{{ asset.get('財產名稱', '') }}</td>
             <td>{{ asset.get('使用人', '') }}</td>
             <td>{{ asset.get('存置地點', '') }}</td>
+            <td>{{ asset.get('狀態', '') }}</td>
             <td>{{ asset.get('修改日期', '') }}</td>
             <td class="actions">
               <a href="{{ url_for('asset_detail', asset_id=asset.id) }}">查看</a>

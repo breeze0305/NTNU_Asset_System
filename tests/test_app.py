@@ -75,7 +75,7 @@ class LabManagementSmokeTest(unittest.TestCase):
 
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("尚未建立財產資料", response.get_data(as_text=True))
+        self.assertIn("沒有符合條件的財產資料", response.get_data(as_text=True))
 
 
     def test_viewer_can_view_assets_but_not_admin_pages(self):
@@ -97,6 +97,71 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("此功能需要管理員權限", page)
         self.assertNotIn("管理後台</h1>", page)
 
+
+    def test_multi_field_filters_are_combined(self):
+        self.login()
+        first = self.sample_asset()
+        first["金額"] = "37000"
+        first["存置地點"] = "aiot-lab"
+        second = self.sample_asset()
+        second["財產編號"] = "LOW-PRICE"
+        second["金額"] = "1000"
+        second["存置地點"] = "aiot-lab"
+        third = self.sample_asset()
+        third["財產編號"] = "OTHER-PLACE"
+        third["金額"] = "3000"
+        third["存置地點"] = "other-lab"
+        lab_app.save_assets(
+            [
+                lab_app.normalize_asset(first, uploader="admin"),
+                lab_app.normalize_asset(second, uploader="admin"),
+                lab_app.normalize_asset(third, uploader="admin"),
+            ]
+        )
+
+        response = self.client.get(
+            "/",
+            query_string=[
+                ("filter_field", "金額"),
+                ("filter_op", "gt"),
+                ("filter_value", "2000"),
+                ("filter_field", "存置地點"),
+                ("filter_op", "equals"),
+                ("filter_value", "aiot-lab"),
+            ],
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("3140101-003", page)
+        self.assertNotIn("LOW-PRICE", page)
+        self.assertNotIn("OTHER-PLACE", page)
+
+    def test_status_is_manual_only_and_can_be_scrapped(self):
+        self.login()
+        payload = self.sample_asset()
+        payload["狀態"] = "報廢"
+        response = self.client.post(
+            "/admin/assets/new",
+            data={
+                "mode": "json",
+                "json_file": (BytesIO(json.dumps(payload, ensure_ascii=False).encode("utf-8")), "asset.json"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        asset = lab_app.load_assets()[0]
+        self.assertEqual(asset["狀態"], "使用中")
+
+        response = self.client.post(
+            f"/admin/assets/{asset['id']}/status",
+            data={"狀態": "報廢"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已更新財產狀態", response.get_data(as_text=True))
+        self.assertEqual(lab_app.load_assets()[0]["狀態"], "報廢")
+
     def test_admin_can_create_view_export_and_delete_asset(self):
         self.login()
         response = self.client.post(
@@ -110,6 +175,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["上傳者"], "admin")
         self.assertEqual(assets[0]["財產名稱"], "個人電腦")
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
+        self.assertEqual(assets[0]["狀態"], "使用中")
 
         asset_id = assets[0]["id"]
         response = self.client.get(f"/assets/{asset_id}")
@@ -185,6 +251,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertNotEqual(assets[0]["id"], "should-not-be-used")
         self.assertEqual(assets[0]["photos"], [])
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
+        self.assertEqual(assets[0]["狀態"], "使用中")
         self.assertNotIn("不存在欄位", assets[0])
 
 
@@ -241,6 +308,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         )
         assets = lab_app.load_assets()
         self.assertEqual(assets[0]["備註"], "無")
+        self.assertEqual(assets[0]["狀態"], "使用中")
         self.assertEqual(assets[0]["取得日期"], lab_app.today_asset_date())
         self.assertEqual(assets[0]["數量"], "1")
         self.assertEqual(assets[0]["金額"], "0")
