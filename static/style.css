@@ -455,6 +455,85 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   text-align: center;
 }
 
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.status-badge.active {
+  background: #dcfce7;
+  color: #16834a;
+}
+
+.status-badge.scrapped {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.table-actions {
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 236px;
+}
+
+.action-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.action-chip:hover {
+  text-decoration: none;
+  filter: brightness(0.98);
+}
+
+.action-chip.view {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+
+.action-chip.edit {
+  background: #ecfdf3;
+  border-color: #bbf7d0;
+  color: #16834a;
+}
+
+.action-chip.delete {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #dc2626;
+}
+
+.action-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  font-size: 13px;
+  line-height: 1;
+}
+
 .actions form {
   display: inline-flex;
 }

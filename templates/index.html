@@ -123,14 +123,28 @@
               </td>
             {% endif %}
             {% for field in list_fields %}
-              <td>{{ asset.get(field, '') }}</td>
+              {% if field == '狀態' %}
+                <td>
+                  <span class="status-badge {% if asset.get('狀態') == '報廢' %}scrapped{% else %}active{% endif %}">
+                    {{ asset.get(field, '') }}
+                  </span>
+                </td>
+              {% else %}
+                <td>{{ asset.get(field, '') }}</td>
+              {% endif %}
             {% endfor %}
-            <td class="actions">
-              <a href="{{ url_for('asset_detail', asset_id=asset.id) }}">查看</a>
+            <td class="actions table-actions">
+              <a class="action-chip view" href="{{ url_for('asset_detail', asset_id=asset.id) }}">
+                <span class="action-glyph" aria-hidden="true">◉</span>查看
+              </a>
               {% if is_admin %}
-                <a href="{{ url_for('asset_edit', asset_id=asset.id) }}">編輯</a>
+                <a class="action-chip edit" href="{{ url_for('asset_edit', asset_id=asset.id) }}">
+                  <span class="action-glyph" aria-hidden="true">✎</span>編輯
+                </a>
                 <form action="{{ url_for('asset_delete', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要刪除這筆財產？');">
-                  <button class="button danger small" type="submit">刪除</button>
+                  <button class="action-chip delete" type="submit">
+                    <span class="action-glyph" aria-hidden="true">⌧</span>刪除
+                  </button>
                 </form>
               {% endif %}
             </td>
