@@ -479,10 +479,16 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   color: #b91c1c;
 }
 
+.action-col {
+  width: 176px;
+}
+
 .table-actions {
   gap: 6px;
-  flex-wrap: nowrap;
-  min-width: 236px;
+  flex-wrap: wrap;
+  width: 176px;
+  min-width: 0;
+  max-width: 176px;
 }
 
 .action-chip {
@@ -490,8 +496,9 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 76px;
   min-height: 34px;
-  padding: 6px 10px;
+  padding: 6px 9px;
   border: 1px solid;
   border-radius: 6px;
   font: inherit;
@@ -536,4 +543,21 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 
 .actions form {
   display: inline-flex;
+  margin: 0;
+}
+
+@media (max-width: 820px) {
+  .action-col {
+    width: 158px;
+  }
+
+  .table-actions {
+    width: 158px;
+    max-width: 158px;
+  }
+
+  .action-chip {
+    min-width: 72px;
+    padding: 6px 8px;
+  }
 }
