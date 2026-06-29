@@ -125,6 +125,41 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(lab_app.load_assets(), [])
 
 
+
+    def test_empty_values_use_asset_defaults(self):
+        self.login()
+        response = self.client.post(
+            "/admin/assets/new",
+            data={
+                "取得日期": "",
+                "財產名稱": "",
+                "數量": "",
+                "金額": "",
+                "使用年限": "",
+                "保管單位": "",
+                "保管人": "",
+                "使用單位": "",
+                "使用人": "",
+                "存置地點": "",
+                "備註": "",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        asset = lab_app.load_assets()[0]
+        self.assertEqual(asset["取得日期"], lab_app.today_asset_date())
+        self.assertEqual(asset["財產編號"], "")
+        self.assertEqual(asset["財產名稱"], "")
+        self.assertEqual(asset["數量"], "1")
+        self.assertEqual(asset["金額"], "0")
+        self.assertEqual(asset["使用年限"], "0")
+        self.assertEqual(asset["保管單位"], "無")
+        self.assertEqual(asset["保管人"], "無")
+        self.assertEqual(asset["使用單位"], "無")
+        self.assertEqual(asset["使用人"], "林政宏")
+        self.assertEqual(asset["存置地點"], "aiot-lab")
+        self.assertEqual(asset["備註"], "無")
+
     def test_admin_can_create_asset_from_single_json_without_photos(self):
         self.login()
         payload = self.sample_asset()
@@ -183,7 +218,11 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["photos"], [])
         self.assertEqual(assets[1]["財產編號"], "3140101-004")
         self.assertEqual(assets[1]["備註"], "第二筆備註")
-        self.assertEqual(assets[1]["取得日期"], "")
+        self.assertEqual(assets[1]["取得日期"], lab_app.today_asset_date())
+        self.assertEqual(assets[1]["數量"], "1")
+        self.assertEqual(assets[1]["金額"], "0")
+        self.assertEqual(assets[1]["使用人"], "林政宏")
+        self.assertEqual(assets[1]["存置地點"], "aiot-lab")
 
     def test_loading_existing_assets_adds_missing_note_field(self):
         lab_app.write_json(
@@ -201,7 +240,12 @@ class LabManagementSmokeTest(unittest.TestCase):
             ],
         )
         assets = lab_app.load_assets()
-        self.assertEqual(assets[0]["備註"], "")
+        self.assertEqual(assets[0]["備註"], "無")
+        self.assertEqual(assets[0]["取得日期"], lab_app.today_asset_date())
+        self.assertEqual(assets[0]["數量"], "1")
+        self.assertEqual(assets[0]["金額"], "0")
+        self.assertEqual(assets[0]["使用人"], "林政宏")
+        self.assertEqual(assets[0]["存置地點"], "aiot-lab")
         self.assertIn("備註", lab_app.read_json(lab_app.ASSETS_FILE, [])[0])
 
     def test_admin_can_import_user_upload_json_without_system_fields(self):

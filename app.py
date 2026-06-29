@@ -72,8 +72,38 @@ SYSTEM_FIELDS = ["id", "建立日期", "上傳者", "修改日期", "修改者",
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
 
 
+STATIC_ASSET_DEFAULTS = {
+    "財產編號": "",
+    "財產分號": "",
+    "財產名稱": "",
+    "財產別名": "",
+    "型式": "",
+    "廠牌": "",
+    "數量": "1",
+    "金額": "0",
+    "使用年限": "0",
+    "保管單位": "無",
+    "保管人": "無",
+    "使用單位": "無",
+    "使用人": "林政宏",
+    "存置地點": "aiot-lab",
+    "備註": "無",
+}
+
+
 def now_text() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def today_asset_date() -> str:
+    today = datetime.now()
+    return f"{today.year - 1911:03d}.{today.month:02d}.{today.day:02d}"
+
+
+def asset_field_default(field: str) -> str:
+    if field == "取得日期":
+        return today_asset_date()
+    return STATIC_ASSET_DEFAULTS.get(field, "")
 
 
 def ensure_storage() -> None:
@@ -119,8 +149,9 @@ def write_json(path: Path, data) -> None:
 def ensure_asset_defaults(asset: dict) -> bool:
     changed = False
     for field in ASSET_FIELDS:
-        if field not in asset:
-            asset[field] = ""
+        value = asset.get(field, "")
+        if value is None or str(value).strip() == "":
+            asset[field] = asset_field_default(field)
             changed = True
     if "photos" not in asset or not isinstance(asset.get("photos"), list):
         asset["photos"] = []
@@ -227,7 +258,8 @@ def normalize_asset(raw: dict, *, existing: dict | None = None, uploader: str = 
     }
     for field in ASSET_FIELDS:
         value = raw.get(field, "")
-        asset[field] = "" if value is None else str(value).strip()
+        text = "" if value is None else str(value).strip()
+        asset[field] = text or asset_field_default(field)
     return asset
 
 

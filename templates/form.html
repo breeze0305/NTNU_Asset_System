@@ -34,7 +34,7 @@
 {% if allow_json_upload %}
 <section class="section-block json-help">
   <h2>用 JSON 新增</h2>
-  <p>可上傳單筆財產物件，或多筆財產物件陣列。JSON 新增不支援圖片；照片需要建立財產後，再到編輯頁手動上傳。</p>
+  <p>可上傳單筆財產物件，或多筆財產物件陣列。JSON 新增不支援圖片；照片需要建立財產後，再到編輯頁手動上傳。缺少或留空的欄位會套用系統預設值。</p>
   <div class="json-examples">
     <div>
       <h3>單筆 JSON</h3>
@@ -81,11 +81,22 @@
   {
     "財產編號": "3140101-004",
     "財產名稱": "示範財產",
-    "數量": "1",
-    "備註": "缺少的欄位會自動補空字串"
+    "備註": "缺少或留空的欄位會套用系統預設值"
   }
 ]</code></pre>
     </div>
+  </div>
+  <div class="default-list">
+    <h3>預設值說明</h3>
+    <ul>
+      <li>取得日期：當下日期</li>
+      <li>數量：1</li>
+      <li>金額、使用年限：0</li>
+      <li>保管單位、保管人、使用單位、備註：無</li>
+      <li>使用人：林政宏</li>
+      <li>存置地點：aiot-lab</li>
+      <li>財產編號、財產分號、財產名稱、財產別名、型式、廠牌：空白</li>
+    </ul>
   </div>
   <form class="upload-panel compact" method="post" enctype="multipart/form-data">
     <input type="hidden" name="mode" value="json">

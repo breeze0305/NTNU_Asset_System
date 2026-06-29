@@ -338,3 +338,22 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
     grid-template-columns: 1fr;
   }
 }
+
+
+.default-list {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fbfcfd;
+  padding: 12px;
+}
+
+.default-list ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.default-list li + li {
+  margin-top: 4px;
+}
