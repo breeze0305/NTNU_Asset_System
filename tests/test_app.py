@@ -92,8 +92,9 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("匯出 ZIP", page)
         self.assertIn("編輯", page)
         self.assertIn("刪除", page)
-        self.assertIn("全選目前列表", page)
+        self.assertIn('id="select-all-assets"', page)
         self.assertIn("bulk-delete-form", page)
+        self.assertIn("floating-bulk-actions", page)
         self.assertNotIn("管理後台", page)
 
 

@@ -92,21 +92,21 @@
 
 {% if assets %}
   {% if is_admin %}
-    <form id="bulk-delete-form" action="{{ url_for('asset_bulk_delete') }}" method="post" onsubmit="return confirm('確定要刪除勾選的財產？');"></form>
-    <div class="bulk-actions">
-      <label class="check-control">
-        <input type="checkbox" id="select-all-assets">
-        <span>全選目前列表</span>
-      </label>
-      <button class="button danger" type="submit" form="bulk-delete-form">刪除勾選</button>
-    </div>
+    <form id="bulk-delete-form" action="{{ url_for('asset_bulk_delete') }}" method="post" onsubmit="return confirm('確定要刪除勾選的財產？');">
+      <div class="floating-bulk-actions" id="bulk-delete-panel" aria-hidden="true">
+        <span id="selected-count">已選取 0 筆</span>
+        <button class="button danger" type="submit">刪除勾選</button>
+      </div>
+    </form>
   {% endif %}
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
           {% if is_admin %}
-            <th class="select-col">選取</th>
+            <th class="select-col">
+              <button class="select-all-heading" id="select-all-assets" type="button" aria-label="全選目前列表" aria-pressed="false">選取</button>
+            </th>
           {% endif %}
           {% for field in list_fields %}
             <th>{{ field }}</th>
@@ -157,18 +157,27 @@
     <script>
       (() => {
         const selectAll = document.getElementById('select-all-assets');
+        const bulkPanel = document.getElementById('bulk-delete-panel');
+        const selectedCount = document.getElementById('selected-count');
         const checkboxes = Array.from(document.querySelectorAll('.asset-select'));
         if (!selectAll) return;
 
         function syncSelectAll() {
           const checkedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
-          selectAll.checked = checkedCount === checkboxes.length && checkboxes.length > 0;
-          selectAll.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
+          const allChecked = checkedCount === checkboxes.length && checkboxes.length > 0;
+          selectAll.setAttribute('aria-pressed', allChecked ? 'true' : 'false');
+          selectAll.classList.toggle('is-active', checkedCount > 0);
+          if (selectedCount) selectedCount.textContent = `已選取 ${checkedCount} 筆`;
+          if (bulkPanel) {
+            bulkPanel.classList.toggle('is-visible', checkedCount > 0);
+            bulkPanel.setAttribute('aria-hidden', checkedCount > 0 ? 'false' : 'true');
+          }
         }
 
-        selectAll.addEventListener('change', () => {
+        selectAll.addEventListener('click', () => {
+          const shouldCheck = !checkboxes.every((checkbox) => checkbox.checked);
           checkboxes.forEach((checkbox) => {
-            checkbox.checked = selectAll.checked;
+            checkbox.checked = shouldCheck;
           });
           syncSelectAll();
         });
@@ -176,6 +185,8 @@
         checkboxes.forEach((checkbox) => {
           checkbox.addEventListener('change', syncSelectAll);
         });
+
+        syncSelectAll();
       })();
     </script>
   {% endif %}
