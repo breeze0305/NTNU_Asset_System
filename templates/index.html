@@ -105,7 +105,7 @@
         <tr>
           {% if is_admin %}
             <th class="select-col">
-              <button class="select-all-heading" id="select-all-assets" type="button" aria-label="全選目前列表" aria-pressed="false">選取</button>
+              <input class="select-all-checkbox" id="select-all-assets" type="checkbox" aria-label="全選目前列表">
             </th>
           {% endif %}
           {% for field in list_fields %}
@@ -165,8 +165,8 @@
         function syncSelectAll() {
           const checkedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
           const allChecked = checkedCount === checkboxes.length && checkboxes.length > 0;
-          selectAll.setAttribute('aria-pressed', allChecked ? 'true' : 'false');
-          selectAll.classList.toggle('is-active', checkedCount > 0);
+          selectAll.checked = allChecked;
+          selectAll.indeterminate = checkedCount > 0 && !allChecked;
           if (selectedCount) selectedCount.textContent = `已選取 ${checkedCount} 筆`;
           if (bulkPanel) {
             bulkPanel.classList.toggle('is-visible', checkedCount > 0);
@@ -174,10 +174,9 @@
           }
         }
 
-        selectAll.addEventListener('click', () => {
-          const shouldCheck = !checkboxes.every((checkbox) => checkbox.checked);
+        selectAll.addEventListener('change', () => {
           checkboxes.forEach((checkbox) => {
-            checkbox.checked = shouldCheck;
+            checkbox.checked = selectAll.checked;
           });
           syncSelectAll();
         });

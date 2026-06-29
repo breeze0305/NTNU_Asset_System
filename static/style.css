@@ -451,32 +451,17 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   transform: translateY(0) scale(1);
 }
 
+.select-all-checkbox,
 .asset-select {
   width: 18px;
   min-height: 18px;
   accent-color: var(--primary);
+  cursor: pointer;
 }
 
 .select-col {
   width: 56px;
   text-align: center;
-}
-
-.select-all-heading {
-  min-height: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-weight: 650;
-}
-
-.select-all-heading:hover,
-.select-all-heading.is-active {
-  border: 0;
-  color: var(--primary);
-  text-decoration: underline;
 }
 
 

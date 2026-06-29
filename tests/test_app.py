@@ -93,6 +93,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("編輯", page)
         self.assertIn("刪除", page)
         self.assertIn('id="select-all-assets"', page)
+        self.assertIn('class="select-all-checkbox"', page)
+        self.assertNotIn('select-all-heading', page)
         self.assertIn("bulk-delete-form", page)
         self.assertIn("floating-bulk-actions", page)
         self.assertNotIn("管理後台", page)
