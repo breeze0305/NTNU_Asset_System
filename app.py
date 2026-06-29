@@ -448,8 +448,6 @@ def login():
             next_url = request.args.get("next", "")
             if next_url.startswith("/"):
                 return redirect(next_url)
-            if user.get("role") == "admin":
-                return redirect(url_for("admin_dashboard"))
             return redirect(url_for("index"))
         flash("帳號或密碼錯誤。", "error")
     return render_template("login.html")
@@ -463,9 +461,9 @@ def logout():
 
 
 @app.get("/admin")
-@admin_required
-def admin_dashboard():
-    return render_template("admin.html", assets=load_assets())
+@login_required
+def admin_redirect():
+    return redirect(url_for("index"))
 
 
 @app.route("/admin/assets/new", methods=["GET", "POST"])
@@ -514,7 +512,7 @@ def asset_new_from_json():
         flash("已用 JSON 新增 1 筆財產。照片請後續到編輯頁手動上傳。", "success")
         return redirect(url_for("asset_detail", asset_id=new_assets[0]["id"]))
     flash(f"已用 JSON 新增 {len(new_assets)} 筆財產。照片請後續到編輯頁手動上傳。", "success")
-    return redirect(url_for("admin_dashboard"))
+    return redirect(url_for("index"))
 
 
 @app.route("/admin/assets/<asset_id>/edit", methods=["GET", "POST"])
@@ -564,7 +562,7 @@ def asset_delete(asset_id: str):
     shutil.rmtree(PHOTOS_DIR / asset_id, ignore_errors=True)
     save_assets(kept)
     flash("已刪除財產。", "info")
-    return redirect(url_for("admin_dashboard"))
+    return redirect(url_for("index"))
 
 
 @app.post("/admin/assets/<asset_id>/photos/<int:photo_index>/delete")
@@ -614,7 +612,7 @@ def import_data():
             flash("僅支援 JSON 或 ZIP 匯入。", "error")
             return redirect(url_for("import_data"))
         flash(f"匯入完成，共處理 {count} 筆財產。", "success")
-        return redirect(url_for("admin_dashboard"))
+        return redirect(url_for("index"))
     return render_template("import.html")
 
 

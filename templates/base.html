@@ -12,8 +12,6 @@
     <nav class="nav">
       <a href="{{ url_for('index') }}">財產清單</a>
       {% if is_admin %}
-        <a href="{{ url_for('admin_dashboard') }}">管理後台</a>
-        <a href="{{ url_for('import_data') }}">匯入</a>
         <a href="{{ url_for('users') }}">使用者</a>
       {% endif %}
       {% if current_user %}

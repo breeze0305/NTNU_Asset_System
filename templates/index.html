@@ -7,7 +7,11 @@
     <p>目前共有 {{ assets|length }} 筆財產。</p>
   </div>
   {% if is_admin %}
-    <a class="button primary" href="{{ url_for('asset_new') }}">新增財產</a>
+    <div class="button-row">
+      <a class="button primary" href="{{ url_for('asset_new') }}">新增財產</a>
+      <a class="button" href="{{ url_for('import_data') }}">匯入資料</a>
+      <a class="button" href="{{ url_for('export_zip') }}">匯出 ZIP</a>
+    </div>
   {% endif %}
 </section>
 
@@ -103,7 +107,12 @@
             {% for field in list_fields %}
               <td>{{ asset.get(field, '') }}</td>
             {% endfor %}
-            <td class="actions"><a href="{{ url_for('asset_detail', asset_id=asset.id) }}">查看</a></td>
+            <td class="actions">
+              <a href="{{ url_for('asset_detail', asset_id=asset.id) }}">查看</a>
+              {% if is_admin %}
+                <a href="{{ url_for('asset_edit', asset_id=asset.id) }}">編輯</a>
+              {% endif %}
+            </td>
           </tr>
         {% endfor %}
       </tbody>

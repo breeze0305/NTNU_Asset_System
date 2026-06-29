@@ -71,7 +71,7 @@ class LabManagementSmokeTest(unittest.TestCase):
 
         response = self.login()
         self.assertEqual(response.status_code, 200)
-        self.assertIn("管理後台", response.get_data(as_text=True))
+        self.assertIn("財產清單", response.get_data(as_text=True))
 
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
@@ -80,6 +80,18 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(page.count('class="filter-row"'), 1)
         self.assertIn('id="add-filter"', page)
 
+
+
+    def test_admin_actions_are_available_on_homepage(self):
+        lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
+        response = self.login()
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("新增財產", page)
+        self.assertIn("匯入資料", page)
+        self.assertIn("匯出 ZIP", page)
+        self.assertIn("編輯", page)
+        self.assertNotIn("管理後台", page)
 
     def test_viewer_can_view_assets_but_not_admin_pages(self):
         lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
@@ -97,8 +109,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get("/admin", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
-        self.assertIn("此功能需要管理員權限", page)
-        self.assertNotIn("管理後台</h1>", page)
+        self.assertIn("財產清單", page)
+        self.assertNotIn("新增財產", page)
 
 
     def test_multi_field_filters_are_combined(self):
