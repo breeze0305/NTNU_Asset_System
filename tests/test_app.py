@@ -75,7 +75,10 @@ class LabManagementSmokeTest(unittest.TestCase):
 
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("沒有符合條件的財產資料", response.get_data(as_text=True))
+        page = response.get_data(as_text=True)
+        self.assertIn("沒有符合條件的財產資料", page)
+        self.assertEqual(page.count('class="filter-row"'), 1)
+        self.assertIn('id="add-filter"', page)
 
 
     def test_viewer_can_view_assets_but_not_admin_pages(self):

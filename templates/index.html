@@ -17,7 +17,7 @@
     <input type="search" name="q" value="{{ query }}" placeholder="財產名稱、編號、使用人...">
   </label>
 
-  <div class="filter-list">
+  <div class="filter-list" id="filter-list">
     {% for row in filters %}
       <div class="filter-row">
         <label>
@@ -40,15 +40,51 @@
           <span>值</span>
           <input name="filter_value" value="{{ row.value }}" placeholder="例如 2000 或 aiot-lab">
         </label>
+        <button class="button icon-button filter-remove" type="button" aria-label="移除篩選條件" title="移除篩選條件">-</button>
       </div>
     {% endfor %}
   </div>
 
   <div class="button-row">
+    <button class="button icon-button" type="button" id="add-filter" aria-label="新增篩選條件" title="新增篩選條件">+</button>
     <button class="button" type="submit">套用篩選</button>
     <a class="button ghost" href="{{ url_for('index') }}">清除</a>
   </div>
 </form>
+
+<script>
+  (() => {
+    const list = document.getElementById('filter-list');
+    const addButton = document.getElementById('add-filter');
+
+    function updateRemoveButtons() {
+      const buttons = list.querySelectorAll('.filter-remove');
+      buttons.forEach((button) => {
+        button.disabled = buttons.length <= 1;
+      });
+    }
+
+    addButton.addEventListener('click', () => {
+      const source = list.querySelector('.filter-row');
+      const row = source.cloneNode(true);
+      row.querySelectorAll('select').forEach((select, index) => {
+        select.selectedIndex = index === 0 ? Array.from(select.options).findIndex((option) => option.value === '存置地點') : 0;
+      });
+      row.querySelector('input[name="filter_value"]').value = '';
+      list.appendChild(row);
+      updateRemoveButtons();
+    });
+
+    list.addEventListener('click', (event) => {
+      const button = event.target.closest('.filter-remove');
+      if (!button || button.disabled) return;
+      button.closest('.filter-row').remove();
+      updateRemoveButtons();
+    });
+
+    updateRemoveButtons();
+  })();
+</script>
 
 {% if assets %}
   <div class="table-wrap">

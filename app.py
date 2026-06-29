@@ -397,7 +397,7 @@ def visible_assets(query: str, filters: list[dict]) -> list[dict]:
     return assets
 
 
-def filter_rows(filters: list[dict], minimum_rows: int = 5) -> list[dict]:
+def filter_rows(filters: list[dict], minimum_rows: int = 1) -> list[dict]:
     rows = [dict(item) for item in filters]
     while len(rows) < minimum_rows:
         rows.append({"field": "存置地點", "op": "contains", "value": ""})
