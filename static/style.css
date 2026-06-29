@@ -146,8 +146,8 @@ textarea {
 }
 
 table {
-  width: 100%;
-  min-width: 900px;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
 }
 
@@ -480,15 +480,15 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 }
 
 .action-col {
-  width: 176px;
+  width: 250px;
+  min-width: 250px;
 }
 
 .table-actions {
   gap: 6px;
-  flex-wrap: wrap;
-  width: 176px;
-  min-width: 0;
-  max-width: 176px;
+  flex-wrap: nowrap;
+  width: 250px;
+  min-width: 250px;
 }
 
 .action-chip {
@@ -547,13 +547,10 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 820px) {
-  .action-col {
-    width: 158px;
-  }
-
+  .action-col,
   .table-actions {
-    width: 158px;
-    max-width: 158px;
+    width: 238px;
+    min-width: 238px;
   }
 
   .action-chip {
