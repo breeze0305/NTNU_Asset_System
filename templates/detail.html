@@ -19,7 +19,7 @@
 <section class="section-block status-panel">
   <h2>狀態</h2>
   {% if is_admin %}
-    <form class="status-form" action="{{ url_for('asset_status_update', asset_id=asset.id) }}" method="post">
+    <form class="status-form" action="{{ url_for('asset_status_update', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要更新財產狀態？');">
       <label>
         <span>目前狀態</span>
         <select name="狀態">
@@ -50,9 +50,9 @@
     <div class="photo-grid">
       {% for photo in asset.photos %}
         <figure class="photo-item">
-          <a href="{{ url_for('photo', asset_id=asset.id, filename=photo.path.split('/')[-1]) }}" target="_blank">
+          <button class="photo-zoom-trigger" type="button" data-full-src="{{ url_for('photo', asset_id=asset.id, filename=photo.path.split('/')[-1]) }}" data-caption="{{ photo.filename }}" aria-label="放大查看 {{ photo.filename }}">
             <img src="{{ url_for('photo', asset_id=asset.id, filename=photo.path.split('/')[-1]) }}" alt="{{ photo.filename }}">
-          </a>
+          </button>
           <figcaption>{{ photo.filename }}</figcaption>
           {% if is_admin %}
             <form action="{{ url_for('photo_delete', asset_id=asset.id, photo_index=loop.index0) }}" method="post" onsubmit="return confirm('確定要刪除這張照片？');">
@@ -66,6 +66,79 @@
     <p class="muted">尚未上傳照片。</p>
   {% endif %}
 </section>
+{% if asset.photos %}
+  <div class="photo-lightbox" id="photo-lightbox" aria-hidden="true" role="dialog" aria-label="照片放大檢視">
+    <button class="photo-lightbox-close" type="button" aria-label="關閉照片預覽">×</button>
+    <figure>
+      <img id="photo-lightbox-image" src="" alt="">
+      <figcaption id="photo-lightbox-caption"></figcaption>
+    </figure>
+  </div>
+  <script>
+    (() => {
+        const lightbox = document.getElementById('photo-lightbox');
+        const image = document.getElementById('photo-lightbox-image');
+        const caption = document.getElementById('photo-lightbox-caption');
+        const closeButton = lightbox ? lightbox.querySelector('.photo-lightbox-close') : null;
+        const triggers = Array.from(document.querySelectorAll('.photo-zoom-trigger'));
+        if (!lightbox || !image || !caption || !closeButton || triggers.length === 0) return;
+
+        let zoom = 1;
+
+        function setZoom(value) {
+          zoom = Math.min(4, Math.max(1, value));
+          image.style.transform = `scale(${zoom})`;
+          image.classList.toggle('is-zoomed', zoom > 1);
+        }
+
+        function resetZoom() {
+          image.style.transformOrigin = 'center center';
+          setZoom(1);
+        }
+
+        function closeLightbox() {
+          lightbox.classList.remove('is-visible');
+          lightbox.setAttribute('aria-hidden', 'true');
+          image.removeAttribute('src');
+          image.alt = '';
+          caption.textContent = '';
+          resetZoom();
+        }
+
+        triggers.forEach((trigger) => {
+          trigger.addEventListener('click', () => {
+            const src = trigger.dataset.fullSrc || '';
+            const text = trigger.dataset.caption || '';
+            if (!src) return;
+            resetZoom();
+            image.src = src;
+            image.alt = text;
+            caption.textContent = text;
+            lightbox.classList.add('is-visible');
+            lightbox.setAttribute('aria-hidden', 'false');
+          });
+        });
+
+        image.addEventListener('wheel', (event) => {
+          event.preventDefault();
+          const rect = image.getBoundingClientRect();
+          const originX = ((event.clientX - rect.left) / rect.width) * 100;
+          const originY = ((event.clientY - rect.top) / rect.height) * 100;
+          image.style.transformOrigin = `${originX}% ${originY}%`;
+          const direction = event.deltaY < 0 ? 1 : -1;
+          setZoom(zoom + direction * 0.25);
+        }, { passive: false });
+
+        closeButton.addEventListener('click', closeLightbox);
+        lightbox.addEventListener('click', (event) => {
+          if (event.target === lightbox) closeLightbox();
+        });
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') closeLightbox();
+        });
+    })();
+  </script>
+{% endif %}
 
 <section class="section-block system-info">
   <h2>系統資訊</h2>

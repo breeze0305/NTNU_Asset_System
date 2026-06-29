@@ -421,6 +421,18 @@ def filter_rows(filters: list[dict], minimum_rows: int = 1) -> list[dict]:
     return rows
 
 
+def asset_preview_urls(asset: dict) -> list[str]:
+    urls = []
+    for photo in asset.get("photos", []):
+        if not isinstance(photo, dict):
+            continue
+        path = photo.get("path", "")
+        filename = path.split("/")[-1]
+        if filename:
+            urls.append(url_for("photo", asset_id=asset.get("id", ""), filename=filename))
+    return urls
+
+
 @app.context_processor
 def inject_globals():
     return {
@@ -429,6 +441,7 @@ def inject_globals():
         "system_fields": SYSTEM_FIELDS,
         "filter_fields": FILTER_FIELDS,
         "field_labels": FIELD_LABELS,
+        "asset_preview_urls": asset_preview_urls,
         "filter_operators": FILTER_OPERATORS,
         "status_options": STATUS_OPTIONS,
         "current_user": current_user(),
@@ -587,6 +600,21 @@ def delete_assets_by_ids(asset_ids: set[str]) -> int:
     return len(deleted_ids)
 
 
+def update_assets_status_by_ids(asset_ids: set[str], status: str) -> int:
+    assets = load_assets()
+    updated_count = 0
+    username = session.get("username", "admin")
+    for asset in assets:
+        if asset.get("id", "") in asset_ids:
+            asset[STATUS_FIELD] = status
+            asset["修改日期"] = now_text()
+            asset["修改者"] = username
+            updated_count += 1
+    if updated_count:
+        save_assets(assets)
+    return updated_count
+
+
 @app.post("/admin/assets/bulk-delete")
 @admin_required
 def asset_bulk_delete():
@@ -599,6 +627,26 @@ def asset_bulk_delete():
         flash("找不到可刪除的財產。", "warning")
         return redirect(url_for("index"))
     flash(f"已刪除 {deleted_count} 筆財產。", "info")
+    return redirect(url_for("index"))
+
+
+@app.post("/admin/assets/bulk-status")
+@admin_required
+def asset_bulk_status():
+    asset_ids = {item for item in request.form.getlist("asset_ids") if item}
+    if not asset_ids:
+        flash("請先勾選要更新狀態的財產。", "warning")
+        return redirect(url_for("index"))
+    status = request.form.get(STATUS_FIELD, "")
+    if status not in STATUS_OPTIONS:
+        flash("不支援的財產狀態。", "error")
+        return redirect(url_for("index"))
+    updated_count = update_assets_status_by_ids(asset_ids, status)
+    if updated_count == 0:
+        flash("找不到可更新狀態的財產。", "warning")
+        return redirect(url_for("index"))
+    action_text = "報廢" if status == "報廢" else "恢復使用"
+    flash(f"已將 {updated_count} 筆財產{action_text}。", "success")
     return redirect(url_for("index"))
 
 

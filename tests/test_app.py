@@ -97,6 +97,11 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertNotIn('select-all-heading', page)
         self.assertIn("bulk-delete-form", page)
         self.assertIn("floating-bulk-actions", page)
+        self.assertIn("報廢", page)
+        self.assertIn("恢復使用", page)
+        self.assertIn("確定要將勾選的財產報廢？", page)
+        self.assertIn("確定要將勾選的財產恢復使用？", page)
+        self.assertIn("確定要刪除勾選的財產？", page)
         self.assertNotIn("管理後台", page)
 
 
@@ -129,6 +134,46 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("陳怡韵", detail_page)
 
 
+    def test_homepage_photo_preview_only_for_assets_with_photos(self):
+        with_photo = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        with_photo["photos"] = [
+            {"filename": "one.jpg", "path": f"photos/{with_photo['id']}/one.jpg"},
+            {"filename": "two.jpg", "path": f"photos/{with_photo['id']}/two.jpg"},
+        ]
+        without_photo = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        without_photo["財產編號"] = "NO-PHOTO"
+        lab_app.save_assets([with_photo, without_photo])
+        self.login()
+
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertEqual(page.count('class="asset-row has-photo-preview"'), 1)
+        self.assertIn("asset-photo-preview", page)
+        self.assertIn(f"/photos/{with_photo['id']}/one.jpg", page)
+        self.assertIn(f"/photos/{with_photo['id']}/two.jpg", page)
+        self.assertNotIn(f"/photos/{without_photo['id']}/", page)
+
+
+    def test_detail_page_photos_can_open_lightbox(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        asset["photos"] = [
+            {"filename": "detail.jpg", "path": f"photos/{asset['id']}/detail.jpg"},
+        ]
+        lab_app.save_assets([asset])
+        self.login()
+
+        response = self.client.get(f"/assets/{asset['id']}")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("photo-zoom-trigger", page)
+        self.assertIn("photo-lightbox", page)
+        self.assertIn("放大查看 detail.jpg", page)
+        self.assertIn(f"/photos/{asset['id']}/detail.jpg", page)
+        self.assertIn("addEventListener('wheel'", page)
+        self.assertIn("scale(${zoom})", page)
+
+
     def test_admin_can_bulk_delete_selected_assets_from_homepage(self):
         self.login()
         first = self.sample_asset()
@@ -157,11 +202,44 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(remaining[0]["財產編號"], "KEEP-1")
         self.assertEqual(remaining[0]["index"], 1)
 
+    def test_admin_can_bulk_update_selected_asset_statuses(self):
+        self.login()
+        first = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        second = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        second["財產編號"] = "BULK-STATUS-2"
+        lab_app.save_assets([first, second])
+        assets = lab_app.load_assets()
+
+        response = self.client.post(
+            "/admin/assets/bulk-status",
+            data={"asset_ids": [assets[0]["id"], assets[1]["id"]], "狀態": "報廢"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已將 2 筆財產報廢", response.get_data(as_text=True))
+        self.assertEqual([asset["狀態"] for asset in lab_app.load_assets()], ["報廢", "報廢"])
+
+        response = self.client.post(
+            "/admin/assets/bulk-status",
+            data={"asset_ids": [assets[0]["id"]], "狀態": "使用中"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        updated_assets = lab_app.load_assets()
+        self.assertEqual(updated_assets[0]["狀態"], "使用中")
+        self.assertEqual(updated_assets[1]["狀態"], "報廢")
+
     def test_bulk_delete_requires_a_selection(self):
         self.login()
         response = self.client.post("/admin/assets/bulk-delete", data={}, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
         self.assertIn("請先勾選要刪除的財產", response.get_data(as_text=True))
+
+    def test_bulk_status_requires_a_selection(self):
+        self.login()
+        response = self.client.post("/admin/assets/bulk-status", data={"狀態": "報廢"}, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("請先勾選要更新狀態的財產", response.get_data(as_text=True))
 
     def test_viewer_can_view_assets_but_not_admin_pages(self):
         lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
@@ -268,6 +346,18 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get(f"/assets/{asset_id}")
         self.assertEqual(response.status_code, 200)
         self.assertIn("個人電腦", response.get_data(as_text=True))
+
+        response = self.client.get(f"/admin/assets/{asset_id}/edit")
+        self.assertEqual(response.status_code, 200)
+        edit_page = response.get_data(as_text=True)
+        self.assertIn("note-photo-grid", edit_page)
+        self.assertIn("photo-drop-field", edit_page)
+        self.assertIn("上傳區域", edit_page)
+        self.assertIn("upload-icon", edit_page)
+        self.assertIn("file-pick-button", edit_page)
+        self.assertIn("拖曳照片到這裡，或點擊選擇檔案", edit_page)
+        self.assertIn("jpg / jpeg / png / webp", edit_page)
+        self.assertIn("單檔最大 10MB", edit_page)
 
         response = self.client.get("/admin/export.zip")
         self.assertEqual(response.status_code, 200)

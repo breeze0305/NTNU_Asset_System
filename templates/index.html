@@ -92,10 +92,12 @@
 
 {% if assets %}
   {% if is_admin %}
-    <form id="bulk-delete-form" action="{{ url_for('asset_bulk_delete') }}" method="post" onsubmit="return confirm('確定要刪除勾選的財產？');">
+    <form id="bulk-delete-form" action="{{ url_for('asset_bulk_delete') }}" method="post">
       <div class="floating-bulk-actions" id="bulk-delete-panel" aria-hidden="true">
         <span id="selected-count">已選取 0 筆</span>
-        <button class="button danger" type="submit">刪除勾選</button>
+        <button class="button" type="submit" formaction="{{ url_for('asset_bulk_status') }}" name="狀態" value="報廢" data-confirm="確定要將勾選的財產報廢？">報廢</button>
+        <button class="button" type="submit" formaction="{{ url_for('asset_bulk_status') }}" name="狀態" value="使用中" data-confirm="確定要將勾選的財產恢復使用？">恢復使用</button>
+        <button class="button danger" type="submit" data-confirm="確定要刪除勾選的財產？">刪除</button>
       </div>
     </form>
   {% endif %}
@@ -116,7 +118,8 @@
       </thead>
       <tbody>
         {% for asset in assets %}
-          <tr>
+          {% set preview_photos = asset_preview_urls(asset) %}
+          <tr class="asset-row{% if preview_photos %} has-photo-preview{% endif %}"{% if preview_photos %} data-preview-photos='{{ preview_photos|tojson }}'{% endif %}>
             {% if is_admin %}
               <td class="select-col">
                 <input class="asset-select" type="checkbox" name="asset_ids" value="{{ asset.id }}" form="bulk-delete-form" aria-label="選取 {{ asset.get('財產名稱') or asset.get('財產編號') or '財產' }}">
@@ -153,6 +156,69 @@
       </tbody>
     </table>
   </div>
+  <div class="asset-photo-preview" id="asset-photo-preview" aria-hidden="true">
+    <img id="asset-photo-preview-image" src="" alt="財產照片預覽">
+  </div>
+  <script>
+    (() => {
+      const preview = document.getElementById('asset-photo-preview');
+      const previewImage = document.getElementById('asset-photo-preview-image');
+      const rows = Array.from(document.querySelectorAll('.asset-row.has-photo-preview'));
+      if (!preview || !previewImage || rows.length === 0) return;
+
+      let timer = null;
+      let photos = [];
+      let photoIndex = 0;
+
+      function positionPreview(event) {
+        const gap = 18;
+        const edge = 16;
+        const width = preview.offsetWidth || 280;
+        const height = preview.offsetHeight || 210;
+        let left = event.clientX + gap;
+        let top = event.clientY + gap;
+        if (left + width > window.innerWidth - edge) left = event.clientX - width - gap;
+        if (top + height > window.innerHeight - edge) top = event.clientY - height - gap;
+        preview.style.left = `${Math.max(edge, left)}px`;
+        preview.style.top = `${Math.max(edge, top)}px`;
+      }
+
+      function stopPreview() {
+        if (timer) window.clearInterval(timer);
+        timer = null;
+        photos = [];
+        preview.classList.remove('is-visible');
+        preview.setAttribute('aria-hidden', 'true');
+        previewImage.removeAttribute('src');
+      }
+
+      function startPreview(row, event) {
+        try {
+          photos = JSON.parse(row.dataset.previewPhotos || '[]');
+        } catch (error) {
+          photos = [];
+        }
+        if (photos.length === 0) return;
+        photoIndex = 0;
+        previewImage.src = photos[photoIndex];
+        positionPreview(event);
+        preview.classList.add('is-visible');
+        preview.setAttribute('aria-hidden', 'false');
+        if (photos.length > 1) {
+          timer = window.setInterval(() => {
+            photoIndex = (photoIndex + 1) % photos.length;
+            previewImage.src = photos[photoIndex];
+          }, 2000);
+        }
+      }
+
+      rows.forEach((row) => {
+        row.addEventListener('mouseenter', (event) => startPreview(row, event));
+        row.addEventListener('mousemove', positionPreview);
+        row.addEventListener('mouseleave', stopPreview);
+      });
+    })();
+  </script>
   {% if is_admin %}
     <script>
       (() => {
@@ -160,6 +226,7 @@
         const bulkPanel = document.getElementById('bulk-delete-panel');
         const selectedCount = document.getElementById('selected-count');
         const checkboxes = Array.from(document.querySelectorAll('.asset-select'));
+        const bulkForm = document.getElementById('bulk-delete-form');
         if (!selectAll) return;
 
         function syncSelectAll() {
@@ -184,6 +251,16 @@
         checkboxes.forEach((checkbox) => {
           checkbox.addEventListener('change', syncSelectAll);
         });
+
+        if (bulkForm) {
+          bulkForm.addEventListener('submit', (event) => {
+            const submitter = event.submitter;
+            const message = submitter ? submitter.dataset.confirm : '';
+            if (message && !window.confirm(message)) {
+              event.preventDefault();
+            }
+          });
+        }
 
         syncSelectAll();
       })();

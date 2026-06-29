@@ -10,26 +10,83 @@
 
 <form class="asset-form" method="post" enctype="multipart/form-data">
   <div class="form-grid">
-    {% for field in asset_fields %}
-      <label class="{% if field == '備註' %}wide-field{% endif %}">
+    {% for field in asset_fields if field != '備註' %}
+      <label>
         <span>{{ field }}</span>
-        {% if field == '備註' %}
-          <textarea name="{{ field }}" rows="5">{{ asset.get(field, '') }}</textarea>
-        {% else %}
-          <input name="{{ field }}" value="{{ asset.get(field, '') }}">
-        {% endif %}
+        <input name="{{ field }}" value="{{ asset.get(field, '') }}">
       </label>
     {% endfor %}
   </div>
-  <label class="file-field">
-    <span>照片</span>
-    <input type="file" name="photos" accept="image/*" multiple>
-  </label>
+  <div class="note-photo-grid">
+    <label class="note-field">
+      <span>備註</span>
+      <textarea name="備註" rows="8">{{ asset.get('備註', '') }}</textarea>
+    </label>
+    <div class="photo-field">
+      <span>上傳區域</span>
+      <label class="file-field photo-drop-field" id="photo-drop-field">
+        <input class="photo-drop-input" id="photo-input" type="file" name="photos" accept="image/*" multiple>
+        <span class="upload-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" role="img" focusable="false">
+            <path d="M12 16V7" />
+            <path d="M8.5 10.5 12 7l3.5 3.5" />
+            <path d="M7 17.5A4.5 4.5 0 0 1 7.7 8.6 5.5 5.5 0 0 1 18 10.5a3.5 3.5 0 0 1-.5 7H7Z" />
+          </svg>
+        </span>
+        <strong>上傳照片</strong>
+        <span class="drop-main-text">拖曳照片到這裡，或點擊選擇檔案</span>
+        <span class="drop-sub-text">可一次上傳多張圖片。</span>
+        <span class="file-pick-button">選擇檔案</span>
+        <span class="drop-support-text">
+          <span>jpg / jpeg / png / webp</span>
+          <span>單檔最大 10MB</span>
+        </span>
+        <span class="selected-file-text" id="selected-file-text">尚未選擇任何檔案</span>
+      </label>
+    </div>
+  </div>
   <div class="button-row">
     <button class="button primary" type="submit">儲存</button>
     <a class="button ghost" href="{{ url_for('index') }}">取消</a>
   </div>
 </form>
+
+<script>
+  (() => {
+    const dropField = document.getElementById('photo-drop-field');
+    const input = document.getElementById('photo-input');
+    const selectedText = document.getElementById('selected-file-text');
+    if (!dropField || !input || !selectedText) return;
+
+    function updateSelectedText() {
+      const count = input.files ? input.files.length : 0;
+      selectedText.textContent = count > 0 ? `已選擇 ${count} 個檔案` : '尚未選擇任何檔案';
+    }
+
+    ['dragenter', 'dragover'].forEach((eventName) => {
+      dropField.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        dropField.classList.add('is-dragging');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((eventName) => {
+      dropField.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        dropField.classList.remove('is-dragging');
+      });
+    });
+
+    dropField.addEventListener('drop', (event) => {
+      if (event.dataTransfer && event.dataTransfer.files.length > 0) {
+        input.files = event.dataTransfer.files;
+        updateSelectedText();
+      }
+    });
+
+    input.addEventListener('change', updateSelectedText);
+  })();
+</script>
 
 {% if allow_json_upload %}
 <section class="section-block json-help">
