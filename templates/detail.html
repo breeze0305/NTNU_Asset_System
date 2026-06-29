@@ -71,7 +71,7 @@
   <h2>系統資訊</h2>
   <dl>
     {% for field in system_fields if field != 'photos' %}
-      <div><dt>{{ field }}</dt><dd>{{ asset.get(field, '') }}</dd></div>
+      <div><dt>{{ field_labels.get(field, field) }}</dt><dd>{{ asset.get(field, '') }}</dd></div>
     {% endfor %}
   </dl>
 </section>

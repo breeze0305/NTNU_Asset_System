@@ -108,8 +108,13 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
-        self.assertIn("<th>index</th>", page)
+        self.assertIn("<th>序號</th>", page)
+        self.assertNotIn("<th>index</th>", page)
+        self.assertIn("<th>取得日期</th>", page)
+        self.assertIn("<th>備註</th>", page)
         self.assertIn("<td>1</td>", page)
+        self.assertIn("113.03.15", page)
+        self.assertIn("可填寫任意補充內容", page)
         for field in ["數量", "金額", "保管人", "使用人"]:
             self.assertNotIn(f"<th>{field}</th>", page)
         self.assertNotIn("37000", page)
@@ -118,7 +123,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get(f"/assets/{asset['id']}")
         self.assertEqual(response.status_code, 200)
         detail_page = response.get_data(as_text=True)
-        for field in ["數量", "金額", "保管人", "使用人", "index"]:
+        for field in ["數量", "金額", "保管人", "使用人", "序號"]:
             self.assertIn(field, detail_page)
         self.assertIn("37000", detail_page)
         self.assertIn("陳怡韵", detail_page)

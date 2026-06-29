@@ -58,6 +58,7 @@ INDEX_FIELD = "index"
 
 LIST_FIELDS = [
     INDEX_FIELD,
+    "取得日期",
     "財產編號",
     "財產分號",
     "財產名稱",
@@ -66,7 +67,12 @@ LIST_FIELDS = [
     "廠牌",
     "存置地點",
     "狀態",
+    "備註",
 ]
+
+FIELD_LABELS = {
+    INDEX_FIELD: "序號",
+}
 
 STATUS_FIELD = "狀態"
 STATUS_DEFAULT = "使用中"
@@ -422,6 +428,7 @@ def inject_globals():
         "list_fields": LIST_FIELDS,
         "system_fields": SYSTEM_FIELDS,
         "filter_fields": FILTER_FIELDS,
+        "field_labels": FIELD_LABELS,
         "filter_operators": FILTER_OPERATORS,
         "status_options": STATUS_OPTIONS,
         "current_user": current_user(),

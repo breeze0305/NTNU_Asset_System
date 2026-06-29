@@ -28,7 +28,7 @@
           <span>欄位</span>
           <select name="filter_field">
             {% for field in filter_fields %}
-              <option value="{{ field }}" {% if row.field == field %}selected{% endif %}>{{ field }}</option>
+              <option value="{{ field }}" {% if row.field == field %}selected{% endif %}>{{ field_labels.get(field, field) }}</option>
             {% endfor %}
           </select>
         </label>
@@ -109,7 +109,7 @@
             </th>
           {% endif %}
           {% for field in list_fields %}
-            <th>{{ field }}</th>
+            <th>{{ field_labels.get(field, field) }}</th>
           {% endfor %}
           <th class="action-col">操作</th>
         </tr>
