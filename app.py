@@ -552,15 +552,44 @@ def asset_status_update(asset_id: str):
     return redirect(url_for("asset_detail", asset_id=asset_id))
 
 
+def delete_assets_by_ids(asset_ids: set[str]) -> int:
+    assets = load_assets()
+    kept = []
+    deleted_ids = []
+    for asset in assets:
+        asset_id = asset.get("id", "")
+        if asset_id in asset_ids:
+            deleted_ids.append(asset_id)
+        else:
+            kept.append(asset)
+    if deleted_ids:
+        for asset_id in deleted_ids:
+            shutil.rmtree(PHOTOS_DIR / asset_id, ignore_errors=True)
+        save_assets(kept)
+    return len(deleted_ids)
+
+
+@app.post("/admin/assets/bulk-delete")
+@admin_required
+def asset_bulk_delete():
+    asset_ids = {item for item in request.form.getlist("asset_ids") if item}
+    if not asset_ids:
+        flash("請先勾選要刪除的財產。", "warning")
+        return redirect(url_for("index"))
+    deleted_count = delete_assets_by_ids(asset_ids)
+    if deleted_count == 0:
+        flash("找不到可刪除的財產。", "warning")
+        return redirect(url_for("index"))
+    flash(f"已刪除 {deleted_count} 筆財產。", "info")
+    return redirect(url_for("index"))
+
+
 @app.post("/admin/assets/<asset_id>/delete")
 @admin_required
 def asset_delete(asset_id: str):
-    assets = load_assets()
-    kept = [asset for asset in assets if asset.get("id") != asset_id]
-    if len(kept) == len(assets):
+    deleted_count = delete_assets_by_ids({asset_id})
+    if deleted_count == 0:
         abort(404)
-    shutil.rmtree(PHOTOS_DIR / asset_id, ignore_errors=True)
-    save_assets(kept)
     flash("已刪除財產。", "info")
     return redirect(url_for("index"))
 

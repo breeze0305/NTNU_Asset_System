@@ -91,10 +91,23 @@
 </script>
 
 {% if assets %}
+  {% if is_admin %}
+    <form id="bulk-delete-form" action="{{ url_for('asset_bulk_delete') }}" method="post" onsubmit="return confirm('確定要刪除勾選的財產？');"></form>
+    <div class="bulk-actions">
+      <label class="check-control">
+        <input type="checkbox" id="select-all-assets">
+        <span>全選目前列表</span>
+      </label>
+      <button class="button danger" type="submit" form="bulk-delete-form">刪除勾選</button>
+    </div>
+  {% endif %}
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
+          {% if is_admin %}
+            <th class="select-col">選取</th>
+          {% endif %}
           {% for field in list_fields %}
             <th>{{ field }}</th>
           {% endfor %}
@@ -104,6 +117,11 @@
       <tbody>
         {% for asset in assets %}
           <tr>
+            {% if is_admin %}
+              <td class="select-col">
+                <input class="asset-select" type="checkbox" name="asset_ids" value="{{ asset.id }}" form="bulk-delete-form" aria-label="選取 {{ asset.get('財產名稱') or asset.get('財產編號') or '財產' }}">
+              </td>
+            {% endif %}
             {% for field in list_fields %}
               <td>{{ asset.get(field, '') }}</td>
             {% endfor %}
@@ -111,6 +129,9 @@
               <a href="{{ url_for('asset_detail', asset_id=asset.id) }}">查看</a>
               {% if is_admin %}
                 <a href="{{ url_for('asset_edit', asset_id=asset.id) }}">編輯</a>
+                <form action="{{ url_for('asset_delete', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要刪除這筆財產？');">
+                  <button class="button danger small" type="submit">刪除</button>
+                </form>
               {% endif %}
             </td>
           </tr>
@@ -118,6 +139,32 @@
       </tbody>
     </table>
   </div>
+  {% if is_admin %}
+    <script>
+      (() => {
+        const selectAll = document.getElementById('select-all-assets');
+        const checkboxes = Array.from(document.querySelectorAll('.asset-select'));
+        if (!selectAll) return;
+
+        function syncSelectAll() {
+          const checkedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+          selectAll.checked = checkedCount === checkboxes.length && checkboxes.length > 0;
+          selectAll.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
+        }
+
+        selectAll.addEventListener('change', () => {
+          checkboxes.forEach((checkbox) => {
+            checkbox.checked = selectAll.checked;
+          });
+          syncSelectAll();
+        });
+
+        checkboxes.forEach((checkbox) => {
+          checkbox.addEventListener('change', syncSelectAll);
+        });
+      })();
+    </script>
+  {% endif %}
 {% else %}
   <section class="empty-state">
     <h2>沒有符合條件的財產資料</h2>

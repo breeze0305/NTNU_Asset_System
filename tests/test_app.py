@@ -91,7 +91,44 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("匯入資料", page)
         self.assertIn("匯出 ZIP", page)
         self.assertIn("編輯", page)
+        self.assertIn("刪除", page)
+        self.assertIn("全選目前列表", page)
+        self.assertIn("bulk-delete-form", page)
         self.assertNotIn("管理後台", page)
+
+
+    def test_admin_can_bulk_delete_selected_assets_from_homepage(self):
+        self.login()
+        first = self.sample_asset()
+        first["財產編號"] = "DELETE-1"
+        second = self.sample_asset()
+        second["財產編號"] = "KEEP-1"
+        third = self.sample_asset()
+        third["財產編號"] = "DELETE-2"
+        lab_app.save_assets(
+            [
+                lab_app.normalize_asset(first, uploader="admin"),
+                lab_app.normalize_asset(second, uploader="admin"),
+                lab_app.normalize_asset(third, uploader="admin"),
+            ]
+        )
+        assets = lab_app.load_assets()
+        response = self.client.post(
+            "/admin/assets/bulk-delete",
+            data={"asset_ids": [assets[0]["id"], assets[2]["id"]]},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已刪除 2 筆財產", response.get_data(as_text=True))
+        remaining = lab_app.load_assets()
+        self.assertEqual(len(remaining), 1)
+        self.assertEqual(remaining[0]["財產編號"], "KEEP-1")
+
+    def test_bulk_delete_requires_a_selection(self):
+        self.login()
+        response = self.client.post("/admin/assets/bulk-delete", data={}, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("請先勾選要刪除的財產", response.get_data(as_text=True))
 
     def test_viewer_can_view_assets_but_not_admin_pages(self):
         lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
@@ -111,6 +148,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("財產清單", page)
         self.assertNotIn("新增財產", page)
+        self.assertNotIn("bulk-delete-form", page)
 
 
     def test_multi_field_filters_are_combined(self):

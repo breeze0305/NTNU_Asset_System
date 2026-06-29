@@ -423,3 +423,38 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   cursor: not-allowed;
   opacity: 0.45;
 }
+
+
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.check-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.check-control input,
+.asset-select {
+  width: 18px;
+  min-height: 18px;
+  accent-color: var(--primary);
+}
+
+.select-col {
+  width: 56px;
+  text-align: center;
+}
+
+.actions form {
+  display: inline-flex;
+}
