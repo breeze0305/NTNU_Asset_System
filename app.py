@@ -147,12 +147,18 @@ def is_admin() -> bool:
     return bool(user and user.get("role") == "admin")
 
 
+def login_next_url() -> str:
+    if request.method == "GET":
+        return request.full_path.rstrip("?")
+    return request.path
+
+
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not current_user():
-            flash("請先登入管理員帳號。", "warning")
-            return redirect(url_for("login", next=request.full_path))
+            flash("請先登入。", "warning")
+            return redirect(url_for("login", next=login_next_url()))
         return view(*args, **kwargs)
 
     return wrapped
@@ -161,7 +167,11 @@ def login_required(view):
 def admin_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not is_admin():
+        user = current_user()
+        if not user:
+            flash("請先登入。", "warning")
+            return redirect(url_for("login", next=login_next_url()))
+        if user.get("role") != "admin":
             flash("此功能需要管理員權限。", "error")
             return redirect(url_for("index"))
         return view(*args, **kwargs)
@@ -269,6 +279,7 @@ def inject_globals():
 
 
 @app.get("/")
+@login_required
 def index():
     query = request.args.get("q", "").strip()
     place = request.args.get("place", "").strip()
@@ -277,6 +288,7 @@ def index():
 
 
 @app.get("/assets/<asset_id>")
+@login_required
 def asset_detail(asset_id: str):
     asset = find_asset(asset_id)
     if not asset:
@@ -293,7 +305,12 @@ def login():
         if user and check_password_hash(user.get("password_hash", ""), password):
             session["username"] = user["username"]
             flash("已登入。", "success")
-            return redirect(request.args.get("next") or url_for("admin_dashboard"))
+            next_url = request.args.get("next", "")
+            if next_url.startswith("/"):
+                return redirect(next_url)
+            if user.get("role") == "admin":
+                return redirect(url_for("admin_dashboard"))
+            return redirect(url_for("index"))
         flash("帳號或密碼錯誤。", "error")
     return render_template("login.html")
 
@@ -302,7 +319,7 @@ def login():
 def logout():
     session.clear()
     flash("已登出。", "info")
-    return redirect(url_for("index"))
+    return redirect(url_for("login"))
 
 
 @app.get("/admin")
@@ -381,6 +398,7 @@ def photo_delete(asset_id: str, photo_index: int):
 
 
 @app.get("/photos/<asset_id>/<filename>")
+@login_required
 def photo(asset_id: str, filename: str):
     return send_from_directory(PHOTOS_DIR / asset_id, filename)
 

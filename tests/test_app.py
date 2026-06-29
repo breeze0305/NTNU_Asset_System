@@ -23,12 +23,26 @@ class LabManagementSmokeTest(unittest.TestCase):
     def tearDown(self):
         self.tmpdir.cleanup()
 
-    def login(self):
+    def login(self, username="admin", password="admin"):
         return self.client.post(
             "/login",
-            data={"username": "admin", "password": "admin"},
+            data={"username": username, "password": password},
             follow_redirects=True,
         )
+
+    def create_viewer(self):
+        users = lab_app.load_users()
+        users.append(
+            {
+                "id": "viewer",
+                "username": "viewer",
+                "password_hash": lab_app.generate_password_hash("viewer"),
+                "role": "viewer",
+                "created_at": lab_app.now_text(),
+                "updated_at": lab_app.now_text(),
+            }
+        )
+        lab_app.save_users(users)
 
     def sample_asset(self):
         return {
@@ -49,14 +63,38 @@ class LabManagementSmokeTest(unittest.TestCase):
             "存置地點": "機電大樓TB511",
         }
 
-    def test_empty_homepage_and_admin_login(self):
+    def test_homepage_requires_login_and_admin_can_login(self):
         response = self.client.get("/")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("尚未建立財產資料", response.get_data(as_text=True))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
 
         response = self.login()
         self.assertEqual(response.status_code, 200)
         self.assertIn("管理後台", response.get_data(as_text=True))
+
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("尚未建立財產資料", response.get_data(as_text=True))
+
+
+    def test_viewer_can_view_assets_but_not_admin_pages(self):
+        lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
+        self.create_viewer()
+
+        response = self.login("viewer", "viewer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("財產清單", response.get_data(as_text=True))
+
+        asset_id = lab_app.load_assets()[0]["id"]
+        response = self.client.get(f"/assets/{asset_id}")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("個人電腦", response.get_data(as_text=True))
+
+        response = self.client.get("/admin", follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("此功能需要管理員權限", page)
+        self.assertNotIn("管理後台</h1>", page)
 
     def test_admin_can_create_view_export_and_delete_asset(self):
         self.login()
