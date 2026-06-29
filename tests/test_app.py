@@ -97,6 +97,28 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertNotIn("管理後台", page)
 
 
+    def test_hidden_table_columns_are_only_on_detail_page(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
+        self.login()
+
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        for field in ["數量", "金額", "保管人", "使用人"]:
+            self.assertNotIn(f"<th>{field}</th>", page)
+        self.assertNotIn("37000", page)
+        self.assertNotIn("陳怡韵", page)
+
+        response = self.client.get(f"/assets/{asset['id']}")
+        self.assertEqual(response.status_code, 200)
+        detail_page = response.get_data(as_text=True)
+        for field in ["數量", "金額", "保管人", "使用人"]:
+            self.assertIn(field, detail_page)
+        self.assertIn("37000", detail_page)
+        self.assertIn("陳怡韵", detail_page)
+
+
     def test_admin_can_bulk_delete_selected_assets_from_homepage(self):
         self.login()
         first = self.sample_asset()
