@@ -237,6 +237,18 @@ def asset_from_form(existing: dict | None = None) -> dict:
     return normalize_asset(raw, existing=existing, uploader=username)
 
 
+def payload_to_asset_items(payload, *, require_non_empty: bool = True) -> list[dict]:
+    if isinstance(payload, dict):
+        return [payload]
+    if isinstance(payload, list):
+        if require_non_empty and not payload:
+            raise ValueError("JSON 陣列不能是空的。")
+        if not all(isinstance(item, dict) for item in payload):
+            raise ValueError("JSON 陣列中的每一筆資料都必須是物件。")
+        return payload
+    raise ValueError("JSON 必須是單筆物件或多筆物件陣列。")
+
+
 def allowed_photo(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_PHOTO_EXTENSIONS
 
@@ -374,24 +386,33 @@ def asset_new():
 def asset_new_from_json():
     upload = request.files.get("json_file")
     if not upload or not upload.filename:
-        flash("請選擇單筆財產 JSON 檔案。", "warning")
+        flash("請選擇財產 JSON 檔案。", "warning")
         return redirect(url_for("asset_new"))
     try:
         payload = json.load(upload.stream)
+        raw_assets = payload_to_asset_items(payload)
     except json.JSONDecodeError:
         flash("JSON 格式錯誤，請確認檔案內容。", "error")
         return redirect(url_for("asset_new"))
-    if not isinstance(payload, dict):
-        flash("新增財產只支援單筆 JSON 物件；多筆資料請使用匯入頁。", "warning")
+    except ValueError as error:
+        flash(str(error), "warning")
         return redirect(url_for("asset_new"))
 
-    asset = normalize_asset(payload, uploader=session.get("username", "admin"))
-    asset["photos"] = []
+    username = session.get("username", "admin")
+    new_assets = []
+    for raw in raw_assets:
+        asset = normalize_asset(raw, uploader=username)
+        asset["photos"] = []
+        new_assets.append(asset)
+
     assets = load_assets()
-    assets.append(asset)
+    assets.extend(new_assets)
     save_assets(assets)
-    flash("已用 JSON 新增財產。照片請後續到編輯頁手動上傳。", "success")
-    return redirect(url_for("asset_detail", asset_id=asset["id"]))
+    if len(new_assets) == 1:
+        flash("已用 JSON 新增 1 筆財產。照片請後續到編輯頁手動上傳。", "success")
+        return redirect(url_for("asset_detail", asset_id=new_assets[0]["id"]))
+    flash(f"已用 JSON 新增 {len(new_assets)} 筆財產。照片請後續到編輯頁手動上傳。", "success")
+    return redirect(url_for("admin_dashboard"))
 
 
 @app.route("/admin/assets/<asset_id>/edit", methods=["GET", "POST"])
@@ -489,7 +510,7 @@ def safe_extract_zip(zf: zipfile.ZipFile, target_dir: Path) -> None:
 
 def import_json_file(upload) -> int:
     payload = json.load(upload.stream)
-    raw_assets = payload if isinstance(payload, list) else [payload]
+    raw_assets = payload_to_asset_items(payload)
     username = session.get("username", "admin")
     assets = load_assets()
     for raw in raw_assets:
@@ -517,7 +538,7 @@ def import_zip_file(upload) -> int:
         else:
             payload = read_json(json_path, [])
 
-        raw_assets = payload if isinstance(payload, list) else [payload]
+        raw_assets = payload_to_asset_items(payload)
         for raw in raw_assets:
             imported = normalize_asset(raw, uploader=username)
             existing_photos = raw.get("photos", []) if isinstance(raw, dict) else []

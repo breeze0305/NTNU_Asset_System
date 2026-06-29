@@ -152,6 +152,39 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
         self.assertNotIn("不存在欄位", assets[0])
 
+
+    def test_admin_can_create_multiple_assets_from_json_array(self):
+        self.login()
+        first = self.sample_asset()
+        first["photos"] = [{"filename": "ignored.jpg", "path": "photos/ignored.jpg"}]
+        second = {
+            "財產編號": "3140101-004",
+            "財產名稱": "示範財產",
+            "數量": "1",
+            "備註": "第二筆備註",
+        }
+        response = self.client.post(
+            "/admin/assets/new",
+            data={
+                "mode": "json",
+                "json_file": (
+                    BytesIO(json.dumps([first, second], ensure_ascii=False).encode("utf-8")),
+                    "assets.json",
+                ),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("已用 JSON 新增 2 筆財產", page)
+        assets = lab_app.load_assets()
+        self.assertEqual(len(assets), 2)
+        self.assertEqual(assets[0]["photos"], [])
+        self.assertEqual(assets[1]["財產編號"], "3140101-004")
+        self.assertEqual(assets[1]["備註"], "第二筆備註")
+        self.assertEqual(assets[1]["取得日期"], "")
+
     def test_loading_existing_assets_adds_missing_note_field(self):
         lab_app.write_json(
             lab_app.ASSETS_FILE,
