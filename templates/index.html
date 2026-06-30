@@ -136,20 +136,22 @@
                 <td>{{ asset.get(field, '') }}</td>
               {% endif %}
             {% endfor %}
-            <td class="actions table-actions">
-              <a class="action-chip view" href="{{ url_for('asset_detail', asset_id=asset.id) }}">
-                <span class="action-glyph" aria-hidden="true">◉</span>查看
-              </a>
-              {% if is_admin %}
-                <a class="action-chip edit" href="{{ url_for('asset_edit', asset_id=asset.id) }}">
-                  <span class="action-glyph" aria-hidden="true">✎</span>編輯
+            <td class="action-cell">
+              <div class="actions table-actions">
+                <a class="action-chip view" href="{{ url_for('asset_detail', asset_id=asset.id) }}">
+                  <span class="action-glyph" aria-hidden="true">◉</span>查看
                 </a>
-                <form action="{{ url_for('asset_delete', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要刪除這筆財產？');">
-                  <button class="action-chip delete" type="submit">
-                    <span class="action-glyph" aria-hidden="true">⌧</span>刪除
-                  </button>
-                </form>
-              {% endif %}
+                {% if is_admin %}
+                  <a class="action-chip edit" href="{{ url_for('asset_edit', asset_id=asset.id) }}">
+                    <span class="action-glyph" aria-hidden="true">✎</span>編輯
+                  </a>
+                  <form action="{{ url_for('asset_delete', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要刪除這筆財產？');">
+                    <button class="action-chip delete" type="submit">
+                      <span class="action-glyph" aria-hidden="true">⌧</span>刪除
+                    </button>
+                  </form>
+                {% endif %}
+              </div>
             </td>
           </tr>
         {% endfor %}

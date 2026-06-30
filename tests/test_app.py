@@ -97,6 +97,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertNotIn('select-all-heading', page)
         self.assertIn("bulk-delete-form", page)
         self.assertIn("floating-bulk-actions", page)
+        self.assertIn('class="action-cell"', page)
+        self.assertIn('class="actions table-actions"', page)
         self.assertIn("報廢", page)
         self.assertIn("恢復使用", page)
         self.assertIn("確定要將勾選的財產報廢？", page)

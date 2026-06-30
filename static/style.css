@@ -71,7 +71,7 @@ h1 { font-size: 30px; }
 h2 { font-size: 20px; }
 p { margin: 6px 0 0; color: var(--muted); }
 
-.button-row, .actions, .inline-form, .row-form {
+.button-row, .inline-form, .row-form {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -793,7 +793,13 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   width: 176px;
 }
 
+.action-cell {
+  width: 176px;
+}
+
 .table-actions {
+  display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   width: 176px;
@@ -868,7 +874,8 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
     width: min(280px, calc(100vw - 32px));
   }
 
-  .action-col {
+  .action-col,
+  .action-cell {
     width: 158px;
   }
 
