@@ -531,6 +531,37 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .row-form { flex-wrap: nowrap; }
 .row-form input { min-width: 150px; }
 
+.section-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.section-title-row h2 {
+  margin-bottom: 4px;
+}
+
+.activity-log-wrap {
+  overflow-x: auto;
+}
+
+.activity-log-table {
+  min-width: 1080px;
+}
+
+.activity-log-table th,
+.activity-log-table td {
+  vertical-align: top;
+}
+
+.activity-log-detail {
+  min-width: 280px;
+  white-space: normal;
+  line-height: 1.5;
+}
+
 .flash-list { display: grid; gap: 8px; margin-bottom: 16px; }
 .flash {
   border: 1px solid var(--line);

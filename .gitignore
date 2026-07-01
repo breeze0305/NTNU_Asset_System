@@ -8,5 +8,6 @@ instance/
 # Runtime data
 data/assets.json
 data/users.json
+data/activity_logs.json
 data/photos/*
 !data/photos/.gitkeep

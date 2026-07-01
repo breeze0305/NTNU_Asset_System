@@ -53,4 +53,45 @@
     </tbody>
   </table>
 </div>
+
+<section class="section-block activity-log-section">
+  <div class="section-title-row">
+    <div>
+      <h2>操作紀錄</h2>
+      <p class="muted">顯示最近 200 筆登入、查詢、瀏覽、財產與使用者異動紀錄。</p>
+    </div>
+  </div>
+  {% if activity_logs %}
+    <div class="activity-log-wrap">
+      <table class="activity-log-table">
+        <thead>
+          <tr>
+            <th>時間</th>
+            <th>使用者</th>
+            <th>角色</th>
+            <th>操作</th>
+            <th>目標</th>
+            <th>內容</th>
+            <th>IP</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in activity_logs %}
+            <tr>
+              <td>{{ log.time }}</td>
+              <td>{{ log.username }}</td>
+              <td>{{ log.role }}</td>
+              <td>{{ log.action }}</td>
+              <td>{{ log.target_name or log.target_id or log.target_type or "－" }}</td>
+              <td class="activity-log-detail">{{ log.detail or "－" }}</td>
+              <td>{{ log.ip or "－" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">尚無操作紀錄。</p>
+  {% endif %}
+</section>
 {% endblock %}

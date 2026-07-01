@@ -34,6 +34,8 @@ DATA_DIR = BASE_DIR / "data"
 PHOTOS_DIR = DATA_DIR / "photos"
 ASSETS_FILE = DATA_DIR / "assets.json"
 USERS_FILE = DATA_DIR / "users.json"
+ACTIVITY_LOGS_FILE = DATA_DIR / "activity_logs.json"
+MAX_ACTIVITY_LOGS = 1000
 
 ASSET_FIELDS = [
     "取得日期",
@@ -144,6 +146,8 @@ def ensure_storage() -> None:
                 }
             ],
         )
+    if not ACTIVITY_LOGS_FILE.exists():
+        write_json(ACTIVITY_LOGS_FILE, [])
 
 
 def read_json(path: Path, default):
@@ -225,6 +229,72 @@ def save_users(users: list[dict]) -> None:
     write_json(USERS_FILE, users)
 
 
+def load_activity_logs(limit: int | None = None) -> list[dict]:
+    ensure_storage()
+    data = read_json(ACTIVITY_LOGS_FILE, [])
+    logs = data if isinstance(data, list) else []
+    logs = [item for item in logs if isinstance(item, dict)]
+    return logs[-limit:] if limit else logs
+
+
+def save_activity_logs(logs: list[dict]) -> None:
+    write_json(ACTIVITY_LOGS_FILE, logs[-MAX_ACTIVITY_LOGS:])
+
+
+def log_activity(
+    action: str,
+    *,
+    target_type: str = "",
+    target_id: str = "",
+    target_name: str = "",
+    detail: str = "",
+    metadata: dict | None = None,
+    username: str | None = None,
+    role: str | None = None,
+) -> None:
+    user = current_user()
+    log_username = username if username is not None else (user.get("username") if user else "匿名")
+    log_role = role if role is not None else (user.get("role") if user else "guest")
+    logs = load_activity_logs()
+    logs.append(
+        {
+            "id": uuid4().hex,
+            "time": now_text(),
+            "username": log_username,
+            "role": log_role,
+            "action": action,
+            "target_type": target_type,
+            "target_id": target_id,
+            "target_name": target_name,
+            "detail": detail,
+            "metadata": metadata or {},
+            "ip": request.headers.get("X-Forwarded-For", request.remote_addr or ""),
+        }
+    )
+    save_activity_logs(logs)
+
+
+def asset_display_name(asset: dict) -> str:
+    return asset.get("財產名稱") or asset.get("財產編號") or asset.get("id", "財產")
+
+
+def changed_asset_fields(before: dict, after: dict) -> list[str]:
+    changed = []
+    for field in ASSET_FIELDS:
+        if str(before.get(field, "")) != str(after.get(field, "")):
+            changed.append(field)
+    return changed
+
+
+def filter_condition_text(condition: dict) -> str:
+    operator_label = next(
+        (label for operator, label in FILTER_OPERATORS if operator == condition.get("op")),
+        condition.get("op", ""),
+    )
+    field_label = FIELD_LABELS.get(condition.get("field", ""), condition.get("field", ""))
+    return f"{field_label} {operator_label} {condition.get('value', '')}"
+
+
 def current_user() -> dict | None:
     username = session.get("username")
     if not username:
@@ -247,6 +317,7 @@ def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not current_user():
+            log_activity("未登入訪問被拒", detail=f"路徑：{request.path}", username="匿名", role="guest")
             flash("請先登入。", "warning")
             return redirect(url_for("login", next=login_next_url()))
         return view(*args, **kwargs)
@@ -259,9 +330,11 @@ def admin_required(view):
     def wrapped(*args, **kwargs):
         user = current_user()
         if not user:
+            log_activity("未登入訪問被拒", detail=f"路徑：{request.path}", username="匿名", role="guest")
             flash("請先登入。", "warning")
             return redirect(url_for("login", next=login_next_url()))
         if user.get("role") != "admin":
+            log_activity("管理功能訪問被拒", detail=f"路徑：{request.path}")
             flash("此功能需要管理員權限。", "error")
             return redirect(url_for("index"))
         return view(*args, **kwargs)
@@ -320,8 +393,8 @@ def allowed_photo(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_PHOTO_EXTENSIONS
 
 
-def save_uploaded_photos(asset: dict, files) -> bool:
-    changed = False
+def save_uploaded_photos(asset: dict, files) -> list[str]:
+    uploaded = []
     asset_dir = PHOTOS_DIR / asset["id"]
     asset_dir.mkdir(parents=True, exist_ok=True)
     photos = asset.setdefault("photos", [])
@@ -350,8 +423,8 @@ def save_uploaded_photos(asset: dict, files) -> bool:
                 "uploaded_by": session.get("username", "admin"),
             }
         )
-        changed = True
-    return changed
+        uploaded.append(file.filename)
+    return uploaded
 
 
 def parse_number(value: str) -> float | None:
@@ -455,6 +528,17 @@ def index():
     query = request.args.get("q", "").strip()
     filters = parse_filter_conditions(request.args)
     assets = visible_assets(query, filters)
+    detail_parts = []
+    if query:
+        detail_parts.append(f"搜尋：{query}")
+    if filters:
+        filter_text = "；".join(filter_condition_text(item) for item in filters)
+        detail_parts.append(f"篩選：{filter_text}")
+    log_activity(
+        "瀏覽財產清單",
+        detail="；".join(detail_parts) if detail_parts else "未使用搜尋或篩選",
+        metadata={"query": query, "filters": filters, "result_count": len(assets)},
+    )
     return render_template("index.html", assets=assets, query=query, filters=filter_rows(filters))
 
 
@@ -464,6 +548,7 @@ def asset_detail(asset_id: str):
     asset = find_asset(asset_id)
     if not asset:
         abort(404)
+    log_activity("查看財產", target_type="asset", target_id=asset_id, target_name=asset_display_name(asset))
     return render_template("detail.html", asset=asset)
 
 
@@ -475,17 +560,21 @@ def login():
         user = next((user for user in load_users() if user.get("username") == username), None)
         if user and check_password_hash(user.get("password_hash", ""), password):
             session["username"] = user["username"]
+            log_activity("登入成功", username=user.get("username"), role=user.get("role", "viewer"), detail=f"登入帳號：{username}")
             flash("已登入。", "success")
             next_url = request.args.get("next", "")
             if next_url.startswith("/"):
                 return redirect(next_url)
             return redirect(url_for("index"))
+        log_activity("登入失敗", username=username or "匿名", role="guest", detail=f"嘗試登入帳號：{username or '空白'}")
         flash("帳號或密碼錯誤。", "error")
     return render_template("login.html")
 
 
 @app.post("/logout")
 def logout():
+    username = session.get("username", "匿名")
+    log_activity("登出", username=username, detail=f"登出帳號：{username}")
     session.clear()
     flash("已登出。", "info")
     return redirect(url_for("login"))
@@ -505,10 +594,18 @@ def asset_new():
             return asset_new_from_json()
 
         asset = asset_from_form()
-        save_uploaded_photos(asset, request.files.getlist("photos"))
+        uploaded_photos = save_uploaded_photos(asset, request.files.getlist("photos"))
         assets = load_assets()
         assets.append(asset)
         save_assets(assets)
+        log_activity(
+            "新增財產",
+            target_type="asset",
+            target_id=asset["id"],
+            target_name=asset_display_name(asset),
+            detail=f"手動新增財產；照片 {len(uploaded_photos)} 張",
+            metadata={"fields": ASSET_FIELDS, "photos": uploaded_photos},
+        )
         flash("已新增財產。", "success")
         return redirect(url_for("asset_detail", asset_id=asset["id"]))
     return render_template("form.html", asset={}, title="新增財產", allow_json_upload=True)
@@ -539,6 +636,12 @@ def asset_new_from_json():
     assets = load_assets()
     assets.extend(new_assets)
     save_assets(assets)
+    log_activity(
+        "JSON 新增財產",
+        target_type="asset",
+        detail=f"用 JSON 新增 {len(new_assets)} 筆財產",
+        metadata={"asset_ids": [asset["id"] for asset in new_assets]},
+    )
     if len(new_assets) == 1:
         flash("已用 JSON 新增 1 筆財產。照片請後續到編輯頁手動上傳。", "success")
         return redirect(url_for("asset_detail", asset_id=new_assets[0]["id"]))
@@ -554,11 +657,26 @@ def asset_edit(asset_id: str):
     if not asset:
         abort(404)
     if request.method == "POST":
+        before = dict(asset)
         updated = asset_from_form(existing=asset)
-        save_uploaded_photos(updated, request.files.getlist("photos"))
+        uploaded_photos = save_uploaded_photos(updated, request.files.getlist("photos"))
+        changed_fields = changed_asset_fields(before, updated)
         index = assets.index(asset)
         assets[index] = updated
         save_assets(assets)
+        detail_parts = []
+        if changed_fields:
+            detail_parts.append("變更欄位：" + "、".join(changed_fields))
+        if uploaded_photos:
+            detail_parts.append("新增照片：" + "、".join(uploaded_photos))
+        log_activity(
+            "編輯財產",
+            target_type="asset",
+            target_id=asset_id,
+            target_name=asset_display_name(updated),
+            detail="；".join(detail_parts) if detail_parts else "未變更欄位",
+            metadata={"changed_fields": changed_fields, "photos": uploaded_photos},
+        )
         flash("已更新財產。", "success")
         return redirect(url_for("asset_detail", asset_id=asset_id))
     return render_template("form.html", asset=asset, title="編輯財產", allow_json_upload=False)
@@ -575,10 +693,19 @@ def asset_status_update(asset_id: str):
     if status not in STATUS_OPTIONS:
         flash("不支援的財產狀態。", "error")
         return redirect(url_for("asset_detail", asset_id=asset_id))
+    old_status = asset.get(STATUS_FIELD, STATUS_DEFAULT)
     asset[STATUS_FIELD] = status
     asset["修改日期"] = now_text()
     asset["修改者"] = session.get("username", "admin")
     save_assets(assets)
+    log_activity(
+        "更新財產狀態",
+        target_type="asset",
+        target_id=asset_id,
+        target_name=asset_display_name(asset),
+        detail=f"狀態由 {old_status} 改為 {status}",
+        metadata={"old_status": old_status, "new_status": status},
+    )
     flash("已更新財產狀態。", "success")
     return redirect(url_for("asset_detail", asset_id=asset_id))
 
@@ -626,6 +753,7 @@ def asset_bulk_delete():
     if deleted_count == 0:
         flash("找不到可刪除的財產。", "warning")
         return redirect(url_for("index"))
+    log_activity("批次刪除財產", target_type="asset", detail=f"刪除 {deleted_count} 筆財產", metadata={"asset_ids": sorted(asset_ids)})
     flash(f"已刪除 {deleted_count} 筆財產。", "info")
     return redirect(url_for("index"))
 
@@ -650,6 +778,12 @@ def asset_bulk_status():
         "建議報廢": "標記為建議報廢",
         "報廢": "報廢",
     }.get(status, "更新狀態")
+    log_activity(
+        "批次更新財產狀態",
+        target_type="asset",
+        detail=f"將 {updated_count} 筆財產{action_text}",
+        metadata={"asset_ids": sorted(asset_ids), "status": status},
+    )
     flash(f"已將 {updated_count} 筆財產{action_text}。", "success")
     return redirect(url_for("index"))
 
@@ -657,9 +791,12 @@ def asset_bulk_status():
 @app.post("/admin/assets/<asset_id>/delete")
 @admin_required
 def asset_delete(asset_id: str):
+    asset = find_asset(asset_id)
+    target_name = asset_display_name(asset) if asset else ""
     deleted_count = delete_assets_by_ids({asset_id})
     if deleted_count == 0:
         abort(404)
+    log_activity("刪除財產", target_type="asset", target_id=asset_id, target_name=target_name, detail="刪除單筆財產")
     flash("已刪除財產。", "info")
     return redirect(url_for("index"))
 
@@ -684,6 +821,14 @@ def photo_delete(asset_id: str, photo_index: int):
     asset["修改日期"] = now_text()
     asset["修改者"] = session.get("username", "admin")
     save_assets(assets)
+    log_activity(
+        "刪除照片",
+        target_type="asset",
+        target_id=asset_id,
+        target_name=asset_display_name(asset),
+        detail=f"刪除照片：{photo.get('filename', photo.get('path', ''))}",
+        metadata={"photo": photo},
+    )
     flash("已刪除照片。", "info")
     return redirect(url_for("asset_detail", asset_id=asset_id))
 
@@ -710,6 +855,7 @@ def import_data():
         else:
             flash("僅支援 JSON 或 ZIP 匯入。", "error")
             return redirect(url_for("import_data"))
+        log_activity("匯入資料", target_type="asset", detail=f"匯入 {suffix.upper()}，共處理 {count} 筆財產", metadata={"file": upload.filename, "type": suffix, "count": count})
         flash(f"匯入完成，共處理 {count} 筆財產。", "success")
         return redirect(url_for("index"))
     return render_template("import.html")
@@ -788,6 +934,7 @@ def import_zip_file(upload) -> int:
 @admin_required
 def export_zip():
     ensure_storage()
+    log_activity("匯出資料", target_type="asset", detail="匯出 ZIP")
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.write(ASSETS_FILE, "assets.json")
@@ -824,9 +971,10 @@ def users():
             }
         )
         save_users(users)
+        log_activity("新增使用者", target_type="user", target_name=username, detail=f"新增使用者 {username}，角色 {role if role in {'admin', 'viewer'} else 'viewer'}")
         flash("已新增使用者。", "success")
         return redirect(url_for("users"))
-    return render_template("users.html", users=users)
+    return render_template("users.html", users=users, activity_logs=list(reversed(load_activity_logs(limit=200))))
 
 
 @app.post("/admin/users/<user_id>/update")
@@ -838,11 +986,20 @@ def user_update(user_id: str):
         abort(404)
     role = request.form.get("role", user.get("role", "viewer"))
     password = request.form.get("password", "")
-    user["role"] = role if role in {"admin", "viewer"} else "viewer"
+    old_role = user.get("role", "viewer")
+    new_role = role if role in {"admin", "viewer"} else "viewer"
+    user["role"] = new_role
+    password_changed = bool(password)
     if password:
         user["password_hash"] = generate_password_hash(password)
     user["updated_at"] = now_text()
     save_users(users)
+    changes = []
+    if old_role != new_role:
+        changes.append(f"角色 {old_role} -> {new_role}")
+    if password_changed:
+        changes.append("更新密碼")
+    log_activity("更新使用者", target_type="user", target_id=user_id, target_name=user.get("username", ""), detail="；".join(changes) if changes else "未變更欄位")
     flash("已更新使用者。", "success")
     return redirect(url_for("users"))
 
@@ -862,6 +1019,7 @@ def user_delete(user_id: str):
         flash("至少需要保留一個管理員。", "warning")
         return redirect(url_for("users"))
     save_users([item for item in users if item.get("id") != user_id])
+    log_activity("刪除使用者", target_type="user", target_id=user_id, target_name=user.get("username", ""), detail=f"刪除使用者 {user.get('username', '')}")
     flash("已刪除使用者。", "info")
     return redirect(url_for("users"))
 

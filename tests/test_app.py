@@ -15,6 +15,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         lab_app.PHOTOS_DIR = data_dir / "photos"
         lab_app.ASSETS_FILE = data_dir / "assets.json"
         lab_app.USERS_FILE = data_dir / "users.json"
+        lab_app.ACTIVITY_LOGS_FILE = data_dir / "activity_logs.json"
         lab_app.app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
         lab_app.ensure_storage()
         lab_app.save_assets([])
@@ -273,6 +274,55 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("財產清單", page)
         self.assertNotIn("新增財產", page)
         self.assertNotIn("bulk-delete-form", page)
+
+    def test_activity_logs_record_user_actions_and_show_on_users_page(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
+        self.create_viewer()
+
+        response = self.client.post(
+            "/login",
+            data={"username": "viewer", "password": "wrong"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("帳號或密碼錯誤", response.get_data(as_text=True))
+
+        response = self.login("viewer", "viewer")
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get(
+            "/",
+            query_string=[
+                ("q", "個人"),
+                ("filter_field", "存置地點"),
+                ("filter_op", "contains"),
+                ("filter_value", "TB511"),
+            ],
+        )
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get(f"/assets/{asset['id']}")
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get("/admin/users", follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+
+        self.client.post("/logout")
+        self.login()
+        response = self.client.get("/admin/users")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("操作紀錄", page)
+        self.assertIn("登入失敗", page)
+        self.assertIn("登入成功", page)
+        self.assertIn("瀏覽財產清單", page)
+        self.assertIn("搜尋：個人", page)
+        self.assertIn("篩選：存置地點 包含 TB511", page)
+        self.assertIn("查看財產", page)
+        self.assertIn("管理功能訪問被拒", page)
+
+        logs = lab_app.load_activity_logs()
+        actions = [log["action"] for log in logs]
+        for action in ["登入失敗", "登入成功", "瀏覽財產清單", "查看財產", "管理功能訪問被拒"]:
+            self.assertIn(action, actions)
 
 
     def test_multi_field_filters_are_combined(self):
