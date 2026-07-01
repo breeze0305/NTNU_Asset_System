@@ -80,6 +80,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("沒有符合條件的財產資料", page)
         self.assertEqual(page.count('class="filter-row"'), 1)
         self.assertIn('id="add-filter"', page)
+        self.assertIn("data-auto-search-form", page)
+        self.assertIn("scheduleAutoSubmit", page)
 
 
 

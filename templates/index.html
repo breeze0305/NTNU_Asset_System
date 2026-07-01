@@ -15,10 +15,10 @@
   {% endif %}
 </section>
 
-<form class="filter-panel" method="get" action="{{ url_for('index') }}">
+<form class="filter-panel" method="get" action="{{ url_for('index') }}" data-auto-search-form>
   <label class="search-field">
     <span>搜尋</span>
-    <input type="search" name="q" value="{{ query }}" placeholder="財產名稱、編號、使用人...">
+    <input type="search" name="q" value="{{ query }}" placeholder="財產名稱、編號、使用人..." autocomplete="off">
   </label>
 
   <div class="filter-list" id="filter-list">
@@ -58,8 +58,23 @@
 
 <script>
   (() => {
+    const form = document.querySelector('[data-auto-search-form]');
     const list = document.getElementById('filter-list');
     const addButton = document.getElementById('add-filter');
+    let autoSubmitTimer = null;
+    let isComposing = false;
+
+    function scheduleAutoSubmit(delay = 450) {
+      if (!form || isComposing) return;
+      window.clearTimeout(autoSubmitTimer);
+      autoSubmitTimer = window.setTimeout(() => {
+        if (form.requestSubmit) {
+          form.requestSubmit();
+          return;
+        }
+        form.submit();
+      }, delay);
+    }
 
     function updateRemoveButtons() {
       const buttons = list.querySelectorAll('.filter-remove');
@@ -84,6 +99,29 @@
       if (!button || button.disabled) return;
       button.closest('.filter-row').remove();
       updateRemoveButtons();
+      scheduleAutoSubmit(120);
+    });
+
+    form.addEventListener('compositionstart', () => {
+      isComposing = true;
+      window.clearTimeout(autoSubmitTimer);
+    });
+
+    form.addEventListener('compositionend', () => {
+      isComposing = false;
+      scheduleAutoSubmit();
+    });
+
+    form.addEventListener('input', (event) => {
+      if (event.target.matches('input[name="q"], input[name="filter_value"]')) {
+        scheduleAutoSubmit();
+      }
+    });
+
+    form.addEventListener('change', (event) => {
+      if (event.target.matches('select[name="filter_field"], select[name="filter_op"]')) {
+        scheduleAutoSubmit(120);
+      }
     });
 
     updateRemoveButtons();
