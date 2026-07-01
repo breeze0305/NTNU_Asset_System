@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
+import threading
+import time
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from io import BytesIO
 from pathlib import Path
@@ -36,6 +39,12 @@ ASSETS_FILE = DATA_DIR / "assets.json"
 USERS_FILE = DATA_DIR / "users.json"
 ACTIVITY_LOGS_FILE = DATA_DIR / "activity_logs.json"
 MAX_ACTIVITY_LOGS = 1000
+BACKUPS_DIR = DATA_DIR / "backups"
+BACKUP_STATE_FILE = DATA_DIR / "backup_state.json"
+BACKUP_INTERVAL_DAYS = 4
+BACKUP_CHECK_SECONDS = 60 * 60
+MAX_BACKUPS = 8
+_backup_worker_started = False
 
 ASSET_FIELDS = [
     "取得日期",
@@ -130,6 +139,7 @@ def asset_field_default(field: str) -> str:
 def ensure_storage() -> None:
     DATA_DIR.mkdir(exist_ok=True)
     PHOTOS_DIR.mkdir(exist_ok=True)
+    BACKUPS_DIR.mkdir(exist_ok=True)
     if not ASSETS_FILE.exists():
         write_json(ASSETS_FILE, [])
     if not USERS_FILE.exists():
@@ -150,6 +160,13 @@ def ensure_storage() -> None:
         write_json(ACTIVITY_LOGS_FILE, [])
 
 
+def parse_datetime(value: str) -> datetime | None:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+
+
 def read_json(path: Path, default):
     if not path.exists():
         return default
@@ -167,6 +184,84 @@ def write_json(path: Path, data) -> None:
         json.dump(data, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
     tmp.replace(path)
+
+
+def backup_filename(created_at: datetime | None = None) -> str:
+    timestamp = (created_at or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    return f"lab-assets-backup-{timestamp}.zip"
+
+
+def backup_files() -> list[Path]:
+    if not BACKUPS_DIR.exists():
+        return []
+    return sorted(
+        BACKUPS_DIR.glob("lab-assets-backup-*.zip"),
+        key=lambda path: (path.stat().st_mtime, path.name),
+    )
+
+
+def prune_old_backups() -> None:
+    files = backup_files()
+    for path in files[:-MAX_BACKUPS]:
+        path.unlink(missing_ok=True)
+
+
+def should_create_backup(now: datetime | None = None) -> bool:
+    now = now or datetime.now()
+    state = read_json(BACKUP_STATE_FILE, {})
+    last_backup_at = parse_datetime(state.get("last_backup_at", "")) if isinstance(state, dict) else None
+    if not last_backup_at:
+        return True
+    return now - last_backup_at >= timedelta(days=BACKUP_INTERVAL_DAYS)
+
+
+def create_data_backup(created_at: datetime | None = None) -> Path:
+    ensure_storage()
+    created_at = created_at or datetime.now()
+    target = BACKUPS_DIR / backup_filename(created_at)
+    temp_target = target.with_suffix(".zip.tmp")
+    with zipfile.ZipFile(temp_target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in DATA_DIR.rglob("*"):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(DATA_DIR)
+            if relative.parts and relative.parts[0] == BACKUPS_DIR.name:
+                continue
+            if path == temp_target or path.suffix == ".tmp":
+                continue
+            zf.write(path, relative.as_posix())
+    temp_target.replace(target)
+    write_json(
+        BACKUP_STATE_FILE,
+        {
+            "last_backup_at": created_at.strftime("%Y-%m-%d %H:%M:%S"),
+            "last_backup_file": target.name,
+            "interval_days": BACKUP_INTERVAL_DAYS,
+            "max_backups": MAX_BACKUPS,
+        },
+    )
+    prune_old_backups()
+    return target
+
+
+def backup_worker_loop() -> None:
+    while True:
+        try:
+            if should_create_backup():
+                backup_path = create_data_backup()
+                app.logger.info("Created local backup: %s", backup_path)
+        except Exception:
+            app.logger.exception("Local backup failed")
+        time.sleep(BACKUP_CHECK_SECONDS)
+
+
+def start_backup_worker() -> None:
+    global _backup_worker_started
+    if _backup_worker_started or app.config.get("TESTING"):
+        return
+    _backup_worker_started = True
+    thread = threading.Thread(target=backup_worker_loop, name="lab-backup-worker", daemon=True)
+    thread.start()
 
 
 def reindex_assets(assets: list[dict]) -> bool:
@@ -531,6 +626,11 @@ def inject_globals():
         "asset_live_filter_values": asset_live_filter_values,
         "asset_live_search_text": asset_live_search_text,
     }
+
+
+@app.before_request
+def launch_background_workers():
+    start_backup_worker()
 
 
 @app.get("/")
@@ -1084,4 +1184,7 @@ def value_error(error):
 
 if __name__ == "__main__":
     ensure_storage()
-    app.run(debug=True, host="0.0.0.0", port=5007)
+    debug_mode = True
+    if not debug_mode or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        start_backup_worker()
+    app.run(debug=debug_mode, host="0.0.0.0", port=5007)

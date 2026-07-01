@@ -9,5 +9,7 @@ instance/
 data/assets.json
 data/users.json
 data/activity_logs.json
+data/backup_state.json
+data/backups/
 data/photos/*
 !data/photos/.gitkeep

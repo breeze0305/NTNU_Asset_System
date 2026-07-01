@@ -1,7 +1,9 @@
 import json
 import tempfile
 import unittest
+import zipfile
 from io import BytesIO
+from datetime import datetime
 from pathlib import Path
 
 import app as lab_app
@@ -16,6 +18,9 @@ class LabManagementSmokeTest(unittest.TestCase):
         lab_app.ASSETS_FILE = data_dir / "assets.json"
         lab_app.USERS_FILE = data_dir / "users.json"
         lab_app.ACTIVITY_LOGS_FILE = data_dir / "activity_logs.json"
+        lab_app.BACKUPS_DIR = data_dir / "backups"
+        lab_app.BACKUP_STATE_FILE = data_dir / "backup_state.json"
+        lab_app._backup_worker_started = False
         lab_app.app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
         lab_app.ensure_storage()
         lab_app.save_assets([])
@@ -607,6 +612,33 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["photos"], [])
         self.assertEqual(assets[0]["財產編號"], "3140101-003")
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
+
+    def test_local_backup_zip_includes_data_and_prunes_old_backups(self):
+        lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
+        lab_app.write_json(lab_app.ACTIVITY_LOGS_FILE, [{"action": "測試"}])
+        lab_app.BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
+        for index in range(10):
+            old_backup = lab_app.BACKUPS_DIR / f"lab-assets-backup-202601{index + 1:02d}-000000.zip"
+            old_backup.write_bytes(b"old")
+
+        backup_path = lab_app.create_data_backup(datetime(2026, 7, 1, 14, 30, 0))
+
+        self.assertEqual(backup_path.name, "lab-assets-backup-20260701-143000.zip")
+        backups = lab_app.backup_files()
+        self.assertEqual(len(backups), 8)
+        self.assertIn(backup_path, backups)
+        self.assertFalse((lab_app.BACKUPS_DIR / "lab-assets-backup-20260101-000000.zip").exists())
+        state = lab_app.read_json(lab_app.BACKUP_STATE_FILE, {})
+        self.assertEqual(state["last_backup_file"], backup_path.name)
+        self.assertEqual(state["interval_days"], 4)
+        self.assertEqual(state["max_backups"], 8)
+
+        with zipfile.ZipFile(backup_path) as zf:
+            names = set(zf.namelist())
+        self.assertIn("assets.json", names)
+        self.assertIn("users.json", names)
+        self.assertIn("activity_logs.json", names)
+        self.assertFalse(any(name.startswith("backups/") for name in names))
 
 
 if __name__ == "__main__":
