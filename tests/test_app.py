@@ -187,6 +187,29 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("addEventListener('wheel'", page)
         self.assertIn("scale(${zoom})", page)
 
+    def test_photo_route_blocks_directory_traversal(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        asset["photos"] = [
+            {"filename": "safe.jpg", "path": f"photos/{asset['id']}/safe.jpg"},
+        ]
+        lab_app.save_assets([asset])
+        photo_dir = lab_app.PHOTOS_DIR / asset["id"]
+        photo_dir.mkdir(parents=True, exist_ok=True)
+        (photo_dir / "safe.jpg").write_bytes(b"safe image")
+        self.login()
+
+        response = self.client.get("/photos/../users.json")
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn("password_hash", response.get_data(as_text=True))
+
+        response = self.client.get(f"/photos/{asset['id']}/users.json")
+        self.assertEqual(response.status_code, 404)
+
+        response = self.client.get(f"/photos/{asset['id']}/safe.jpg")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_data(), b"safe image")
+        response.close()
+
 
     def test_admin_can_bulk_delete_selected_assets_from_homepage(self):
         self.login()

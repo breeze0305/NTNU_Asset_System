@@ -983,6 +983,16 @@ def photo_delete(asset_id: str, photo_index: int):
 @app.get("/photos/<asset_id>/<filename>")
 @login_required
 def photo(asset_id: str, filename: str):
+    asset = find_asset(asset_id)
+    if not asset:
+        abort(404)
+    allowed_filenames = {
+        Path(photo.get("path", "")).name
+        for photo in asset.get("photos", [])
+        if isinstance(photo, dict) and photo.get("path")
+    }
+    if filename not in allowed_filenames:
+        abort(404)
     return send_from_directory(PHOTOS_DIR / asset_id, filename)
 
 
