@@ -76,7 +76,7 @@ FIELD_LABELS = {
 
 STATUS_FIELD = "狀態"
 STATUS_DEFAULT = "使用中"
-STATUS_OPTIONS = ["使用中", "報廢"]
+STATUS_OPTIONS = ["使用中", "建議報廢", "報廢"]
 FILTER_FIELDS = [INDEX_FIELD] + ASSET_FIELDS + [STATUS_FIELD]
 FILTER_OPERATORS = [
     ("contains", "包含"),
@@ -645,7 +645,11 @@ def asset_bulk_status():
     if updated_count == 0:
         flash("找不到可更新狀態的財產。", "warning")
         return redirect(url_for("index"))
-    action_text = "報廢" if status == "報廢" else "恢復使用"
+    action_text = {
+        "使用中": "恢復使用",
+        "建議報廢": "標記為建議報廢",
+        "報廢": "報廢",
+    }.get(status, "更新狀態")
     flash(f"已將 {updated_count} 筆財產{action_text}。", "success")
     return redirect(url_for("index"))
 

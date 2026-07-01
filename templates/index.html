@@ -95,6 +95,7 @@
     <form id="bulk-delete-form" action="{{ url_for('asset_bulk_delete') }}" method="post">
       <div class="floating-bulk-actions" id="bulk-delete-panel" aria-hidden="true">
         <span id="selected-count">已選取 0 筆</span>
+        <button class="button" type="submit" formaction="{{ url_for('asset_bulk_status') }}" name="狀態" value="建議報廢" data-confirm="確定要將勾選的財產標記為建議報廢？">建議報廢</button>
         <button class="button" type="submit" formaction="{{ url_for('asset_bulk_status') }}" name="狀態" value="報廢" data-confirm="確定要將勾選的財產報廢？">報廢</button>
         <button class="button" type="submit" formaction="{{ url_for('asset_bulk_status') }}" name="狀態" value="使用中" data-confirm="確定要將勾選的財產恢復使用？">恢復使用</button>
         <button class="button danger" type="submit" data-confirm="確定要刪除勾選的財產？">刪除</button>
@@ -128,7 +129,7 @@
             {% for field in list_fields %}
               {% if field == '狀態' %}
                 <td>
-                  <span class="status-badge {% if asset.get('狀態') == '報廢' %}scrapped{% else %}active{% endif %}">
+                  <span class="status-badge {% if asset.get('狀態') == '報廢' %}scrapped{% elif asset.get('狀態') == '建議報廢' %}recommended{% else %}active{% endif %}">
                     {{ asset.get(field, '') }}
                   </span>
                 </td>

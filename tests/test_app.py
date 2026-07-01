@@ -99,8 +99,10 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("floating-bulk-actions", page)
         self.assertIn('class="action-cell"', page)
         self.assertIn('class="actions table-actions"', page)
+        self.assertIn("建議報廢", page)
         self.assertIn("報廢", page)
         self.assertIn("恢復使用", page)
+        self.assertIn("確定要將勾選的財產標記為建議報廢？", page)
         self.assertIn("確定要將勾選的財產報廢？", page)
         self.assertIn("確定要將勾選的財產恢復使用？", page)
         self.assertIn("確定要刪除勾選的財產？", page)
@@ -223,13 +225,22 @@ class LabManagementSmokeTest(unittest.TestCase):
 
         response = self.client.post(
             "/admin/assets/bulk-status",
+            data={"asset_ids": [assets[1]["id"]], "狀態": "建議報廢"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已將 1 筆財產標記為建議報廢", response.get_data(as_text=True))
+        self.assertEqual(lab_app.load_assets()[1]["狀態"], "建議報廢")
+
+        response = self.client.post(
+            "/admin/assets/bulk-status",
             data={"asset_ids": [assets[0]["id"]], "狀態": "使用中"},
             follow_redirects=True,
         )
         self.assertEqual(response.status_code, 200)
         updated_assets = lab_app.load_assets()
         self.assertEqual(updated_assets[0]["狀態"], "使用中")
-        self.assertEqual(updated_assets[1]["狀態"], "報廢")
+        self.assertEqual(updated_assets[1]["狀態"], "建議報廢")
 
     def test_bulk_delete_requires_a_selection(self):
         self.login()
@@ -327,6 +338,18 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("已更新財產狀態", response.get_data(as_text=True))
         self.assertEqual(lab_app.load_assets()[0]["狀態"], "報廢")
+
+        response = self.client.post(
+            f"/admin/assets/{asset['id']}/status",
+            data={"狀態": "建議報廢"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(lab_app.load_assets()[0]["狀態"], "建議報廢")
+        response = self.client.get("/")
+        page = response.get_data(as_text=True)
+        self.assertIn("建議報廢", page)
+        self.assertIn("status-badge recommended", page)
 
     def test_admin_can_create_view_export_and_delete_asset(self):
         self.login()
