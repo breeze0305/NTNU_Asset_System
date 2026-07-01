@@ -359,7 +359,7 @@ conda run -n flask python app.py
 
 啟動後可開啟：`http://localhost:5007`
 
-系統預設只綁定本機：`127.0.0.1:5007`，且 `debug` 預設關閉。正式或區網使用時，請透過 Cloudflare Tunnel 或反向代理轉接流量，不直接把 Flask 開在 `0.0.0.0`。
+系統預設監聽：`0.0.0.0:5007`，且 `debug` 預設關閉。若沒有開啟 port forward，外部流量仍需透過 Cloudflare Tunnel 或反向代理轉接。
 
 ### 預設管理員帳號
 

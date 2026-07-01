@@ -45,7 +45,7 @@ BACKUP_INTERVAL_DAYS = 4
 BACKUP_CHECK_SECONDS = 60 * 60
 MAX_BACKUPS = 8
 _backup_worker_started = False
-APP_HOST = "127.0.0.1"
+APP_HOST = "0.0.0.0"
 APP_PORT = 5007
 APP_DEBUG = False
 

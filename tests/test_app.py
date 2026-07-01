@@ -72,7 +72,7 @@ class LabManagementSmokeTest(unittest.TestCase):
 
     def test_homepage_requires_login_and_admin_can_login(self):
         self.assertFalse(lab_app.APP_DEBUG)
-        self.assertEqual(lab_app.APP_HOST, "127.0.0.1")
+        self.assertEqual(lab_app.APP_HOST, "0.0.0.0")
         response = self.client.get("/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response.headers["Location"])
