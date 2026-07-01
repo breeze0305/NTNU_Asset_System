@@ -172,6 +172,11 @@ th {
 
 tr:last-child td { border-bottom: 0; }
 
+tr[hidden],
+[hidden] {
+  display: none !important;
+}
+
 .empty-state {
   background: var(--panel);
   border: 1px dashed #b8c0cc;

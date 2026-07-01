@@ -506,6 +506,15 @@ def asset_preview_urls(asset: dict) -> list[str]:
     return urls
 
 
+def asset_live_filter_values(asset: dict) -> dict[str, str]:
+    return {field: str(asset.get(field, "")) for field in FILTER_FIELDS}
+
+
+def asset_live_search_text(asset: dict) -> str:
+    search_fields = [INDEX_FIELD] + ASSET_FIELDS + [STATUS_FIELD]
+    return " ".join(str(asset.get(field, "")) for field in search_fields).lower()
+
+
 @app.context_processor
 def inject_globals():
     return {
@@ -519,6 +528,8 @@ def inject_globals():
         "status_options": STATUS_OPTIONS,
         "current_user": current_user(),
         "is_admin": is_admin(),
+        "asset_live_filter_values": asset_live_filter_values,
+        "asset_live_search_text": asset_live_search_text,
     }
 
 
@@ -540,6 +551,42 @@ def index():
         metadata={"query": query, "filters": filters, "result_count": len(assets)},
     )
     return render_template("index.html", assets=assets, query=query, filters=filter_rows(filters))
+
+
+@app.post("/activity/search")
+@login_required
+def activity_search():
+    payload = request.get_json(silent=True) or {}
+    query = str(payload.get("query", "")).strip()
+    raw_filters = payload.get("filters", [])
+    filters = []
+    if isinstance(raw_filters, list):
+        for item in raw_filters:
+            if not isinstance(item, dict):
+                continue
+            field = item.get("field", "")
+            operator = item.get("operator", "contains")
+            value = str(item.get("value", "")).strip()
+            if field in FILTER_FIELDS and operator in {op for op, _label in FILTER_OPERATORS} and value:
+                filters.append({"field": field, "op": operator, "value": value})
+    result_count = payload.get("result_count", 0)
+    try:
+        result_count = int(result_count)
+    except (TypeError, ValueError):
+        result_count = 0
+    detail_parts = []
+    if query:
+        detail_parts.append(f"搜尋：{query}")
+    if filters:
+        detail_parts.append("篩選：" + "；".join(filter_condition_text(item) for item in filters))
+    if not detail_parts:
+        detail_parts.append("清除搜尋條件")
+    log_activity(
+        "即時搜尋財產清單",
+        detail="；".join(detail_parts),
+        metadata={"query": query, "filters": filters, "result_count": result_count},
+    )
+    return {"ok": True}
 
 
 @app.get("/assets/<asset_id>")

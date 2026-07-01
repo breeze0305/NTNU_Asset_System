@@ -4,7 +4,7 @@
 <section class="page-head">
   <div>
     <h1>財產清單</h1>
-    <p>目前共有 {{ assets|length }} 筆財產。</p>
+    <p id="asset-count-summary" data-total-count="{{ assets|length }}">目前共有 {{ assets|length }} 筆財產。</p>
   </div>
   {% if is_admin %}
     <div class="button-row">
@@ -15,7 +15,7 @@
   {% endif %}
 </section>
 
-<form class="filter-panel" method="get" action="{{ url_for('index') }}" data-auto-search-form>
+<form class="filter-panel" method="get" action="{{ url_for('index') }}" data-live-filter-form>
   <label class="search-field">
     <span>搜尋</span>
     <input type="search" name="q" value="{{ query }}" placeholder="財產名稱、編號、使用人..." autocomplete="off">
@@ -57,23 +57,111 @@
 </form>
 
 <script>
-  (() => {
-    const form = document.querySelector('[data-auto-search-form]');
+  document.addEventListener('DOMContentLoaded', () => {
+    const form = document.querySelector('[data-live-filter-form]');
     const list = document.getElementById('filter-list');
     const addButton = document.getElementById('add-filter');
-    let autoSubmitTimer = null;
     let isComposing = false;
+    const rows = Array.from(document.querySelectorAll('.asset-row'));
+    const countSummary = document.getElementById('asset-count-summary');
+    const liveEmptyState = document.getElementById('live-empty-state');
+    let activityLogTimer = null;
+    let lastVisibleCount = rows.length;
 
-    function scheduleAutoSubmit(delay = 450) {
-      if (!form || isComposing) return;
-      window.clearTimeout(autoSubmitTimer);
-      autoSubmitTimer = window.setTimeout(() => {
-        if (form.requestSubmit) {
-          form.requestSubmit();
-          return;
-        }
-        form.submit();
-      }, delay);
+    function normalizeText(value) {
+      return String(value || '').trim().toLowerCase();
+    }
+
+    function parseNumber(value) {
+      const parsed = Number(String(value || '').replace(/,/g, '').trim());
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    function conditionMatches(fieldValue, operator, expectedValue) {
+      const actualText = normalizeText(fieldValue);
+      const expectedText = normalizeText(expectedValue);
+      if (!expectedText) return true;
+      if (['gt', 'gte', 'lt', 'lte'].includes(operator)) {
+        const actualNumber = parseNumber(fieldValue);
+        const expectedNumber = parseNumber(expectedValue);
+        if (actualNumber === null || expectedNumber === null) return false;
+        if (operator === 'gt') return actualNumber > expectedNumber;
+        if (operator === 'gte') return actualNumber >= expectedNumber;
+        if (operator === 'lt') return actualNumber < expectedNumber;
+        if (operator === 'lte') return actualNumber <= expectedNumber;
+      }
+      if (operator === 'equals') return actualText === expectedText;
+      return actualText.includes(expectedText);
+    }
+
+    function activeConditions() {
+      return Array.from(list.querySelectorAll('.filter-row')).map((row) => ({
+        field: row.querySelector('select[name="filter_field"]')?.value || '',
+        operator: row.querySelector('select[name="filter_op"]')?.value || 'contains',
+        value: row.querySelector('input[name="filter_value"]')?.value || '',
+      })).filter((condition) => condition.field && condition.value.trim());
+    }
+
+    function rowMatches(row, query, conditions) {
+      if (query && !normalizeText(row.dataset.searchText).includes(query)) return false;
+      let values = {};
+      try {
+        values = JSON.parse(row.dataset.filterValues || '{}');
+      } catch (error) {
+        values = {};
+      }
+      return conditions.every((condition) => (
+        conditionMatches(values[condition.field], condition.operator, condition.value)
+      ));
+    }
+
+    function updateSelectionAfterFilter() {
+      const selectAll = document.getElementById('select-all-assets');
+      rows.filter((row) => row.hidden).forEach((row) => {
+        const checkbox = row.querySelector('.asset-select');
+        if (checkbox) checkbox.checked = false;
+      });
+      if (selectAll) {
+        selectAll.dispatchEvent(new Event('asset-filtered', { bubbles: true }));
+      }
+    }
+
+    function applyLiveFilters() {
+      const query = normalizeText(form.querySelector('input[name="q"]')?.value || '');
+      const conditions = activeConditions();
+      let visibleCount = 0;
+      rows.forEach((row) => {
+        const visible = rowMatches(row, query, conditions);
+        row.hidden = !visible;
+        if (visible) visibleCount += 1;
+      });
+      if (countSummary) {
+        const total = Number(countSummary.dataset.totalCount || rows.length);
+        countSummary.textContent = visibleCount === total
+          ? `目前共有 ${total} 筆財產。`
+          : `目前顯示 ${visibleCount} / 共 ${total} 筆財產。`;
+      }
+      if (liveEmptyState) liveEmptyState.hidden = visibleCount > 0;
+      lastVisibleCount = visibleCount;
+      updateSelectionAfterFilter();
+    }
+
+    function scheduleActivityLog() {
+      window.clearTimeout(activityLogTimer);
+      activityLogTimer = window.setTimeout(() => {
+        const payload = {
+          query: form.querySelector('input[name="q"]')?.value || '',
+          filters: activeConditions(),
+          result_count: lastVisibleCount,
+        };
+        fetch('{{ url_for("activity_search") }}', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          keepalive: true,
+          body: JSON.stringify(payload),
+        }).catch(() => {});
+      }, 900);
     }
 
     function updateRemoveButtons() {
@@ -99,33 +187,43 @@
       if (!button || button.disabled) return;
       button.closest('.filter-row').remove();
       updateRemoveButtons();
-      scheduleAutoSubmit(120);
+      applyLiveFilters();
+      scheduleActivityLog();
     });
 
     form.addEventListener('compositionstart', () => {
       isComposing = true;
-      window.clearTimeout(autoSubmitTimer);
     });
 
     form.addEventListener('compositionend', () => {
       isComposing = false;
-      scheduleAutoSubmit();
+      applyLiveFilters();
+      scheduleActivityLog();
     });
 
     form.addEventListener('input', (event) => {
-      if (event.target.matches('input[name="q"], input[name="filter_value"]')) {
-        scheduleAutoSubmit();
+      if (!isComposing && event.target.matches('input[name="q"], input[name="filter_value"]')) {
+        applyLiveFilters();
+        scheduleActivityLog();
       }
     });
 
     form.addEventListener('change', (event) => {
       if (event.target.matches('select[name="filter_field"], select[name="filter_op"]')) {
-        scheduleAutoSubmit(120);
+        applyLiveFilters();
+        scheduleActivityLog();
       }
     });
 
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      applyLiveFilters();
+      scheduleActivityLog();
+    });
+
     updateRemoveButtons();
-  })();
+    applyLiveFilters();
+  });
 </script>
 
 {% if assets %}
@@ -158,7 +256,12 @@
       <tbody>
         {% for asset in assets %}
           {% set preview_photos = asset_preview_urls(asset) %}
-          <tr class="asset-row{% if preview_photos %} has-photo-preview{% endif %}"{% if preview_photos %} data-preview-photos='{{ preview_photos|tojson }}'{% endif %}>
+          <tr
+            class="asset-row{% if preview_photos %} has-photo-preview{% endif %}"
+            data-search-text="{{ asset_live_search_text(asset) }}"
+            data-filter-values='{{ asset_live_filter_values(asset)|tojson }}'
+            {% if preview_photos %}data-preview-photos='{{ preview_photos|tojson }}'{% endif %}
+          >
             {% if is_admin %}
               <td class="select-col">
                 <input class="asset-select" type="checkbox" name="asset_ids" value="{{ asset.id }}" form="bulk-delete-form" aria-label="選取 {{ asset.get('財產名稱') or asset.get('財產編號') or '財產' }}">
@@ -197,6 +300,10 @@
       </tbody>
     </table>
   </div>
+  <section class="empty-state live-empty-state" id="live-empty-state" hidden>
+    <h2>沒有符合條件的財產資料</h2>
+    <p>請調整搜尋或篩選條件。</p>
+  </section>
   <div class="asset-photo-preview" id="asset-photo-preview" aria-hidden="true">
     <img id="asset-photo-preview-image" src="" alt="財產照片預覽">
   </div>
@@ -270,9 +377,14 @@
         const bulkForm = document.getElementById('bulk-delete-form');
         if (!selectAll) return;
 
+        function visibleCheckboxes() {
+          return checkboxes.filter((checkbox) => !checkbox.closest('.asset-row')?.hidden);
+        }
+
         function syncSelectAll() {
-          const checkedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
-          const allChecked = checkedCount === checkboxes.length && checkboxes.length > 0;
+          const visibleItems = visibleCheckboxes();
+          const checkedCount = visibleItems.filter((checkbox) => checkbox.checked).length;
+          const allChecked = checkedCount === visibleItems.length && visibleItems.length > 0;
           selectAll.checked = allChecked;
           selectAll.indeterminate = checkedCount > 0 && !allChecked;
           if (selectedCount) selectedCount.textContent = `已選取 ${checkedCount} 筆`;
@@ -283,11 +395,13 @@
         }
 
         selectAll.addEventListener('change', () => {
-          checkboxes.forEach((checkbox) => {
+          visibleCheckboxes().forEach((checkbox) => {
             checkbox.checked = selectAll.checked;
           });
           syncSelectAll();
         });
+
+        selectAll.addEventListener('asset-filtered', syncSelectAll);
 
         checkboxes.forEach((checkbox) => {
           checkbox.addEventListener('change', syncSelectAll);

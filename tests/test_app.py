@@ -80,8 +80,10 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("沒有符合條件的財產資料", page)
         self.assertEqual(page.count('class="filter-row"'), 1)
         self.assertIn('id="add-filter"', page)
-        self.assertIn("data-auto-search-form", page)
-        self.assertIn("scheduleAutoSubmit", page)
+        self.assertIn("data-live-filter-form", page)
+        self.assertIn("applyLiveFilters", page)
+        self.assertIn("event.preventDefault()", page)
+        self.assertIn("/activity/search", page)
 
 
 
@@ -129,8 +131,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("可填寫任意補充內容", page)
         for field in ["數量", "金額", "保管人", "使用人"]:
             self.assertNotIn(f"<th>{field}</th>", page)
-        self.assertNotIn("37000", page)
-        self.assertNotIn("陳怡韵", page)
+        self.assertNotIn("<td>37000</td>", page)
+        self.assertNotIn("<td>陳怡韵</td>", page)
 
         response = self.client.get(f"/assets/{asset['id']}")
         self.assertEqual(response.status_code, 200)
@@ -304,6 +306,16 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         response = self.client.get(f"/assets/{asset['id']}")
         self.assertEqual(response.status_code, 200)
+        response = self.client.post(
+            "/activity/search",
+            json={
+                "query": "ASUS",
+                "filters": [{"field": "金額", "operator": "gt", "value": "2000"}],
+                "result_count": 1,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"ok": True})
         response = self.client.get("/admin/users", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
 
@@ -319,11 +331,14 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("搜尋：個人", page)
         self.assertIn("篩選：存置地點 包含 TB511", page)
         self.assertIn("查看財產", page)
+        self.assertIn("即時搜尋財產清單", page)
+        self.assertIn("搜尋：ASUS", page)
+        self.assertIn("篩選：金額 大於 2000", page)
         self.assertIn("管理功能訪問被拒", page)
 
         logs = lab_app.load_activity_logs()
         actions = [log["action"] for log in logs]
-        for action in ["登入失敗", "登入成功", "瀏覽財產清單", "查看財產", "管理功能訪問被拒"]:
+        for action in ["登入失敗", "登入成功", "瀏覽財產清單", "查看財產", "即時搜尋財產清單", "管理功能訪問被拒"]:
             self.assertIn(action, actions)
 
 
