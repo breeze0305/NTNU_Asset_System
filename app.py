@@ -45,6 +45,9 @@ BACKUP_INTERVAL_DAYS = 4
 BACKUP_CHECK_SECONDS = 60 * 60
 MAX_BACKUPS = 8
 _backup_worker_started = False
+APP_HOST = "127.0.0.1"
+APP_PORT = 5007
+APP_DEBUG = False
 
 ASSET_FIELDS = [
     "取得日期",
@@ -1194,7 +1197,6 @@ def value_error(error):
 
 if __name__ == "__main__":
     ensure_storage()
-    debug_mode = True
-    if not debug_mode or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+    if not APP_DEBUG or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
         start_backup_worker()
-    app.run(debug=debug_mode, host="0.0.0.0", port=5007)
+    app.run(debug=APP_DEBUG, host=APP_HOST, port=APP_PORT)
