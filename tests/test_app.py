@@ -50,6 +50,20 @@ class LabManagementSmokeTest(unittest.TestCase):
         )
         lab_app.save_users(users)
 
+    def create_uploader(self):
+        users = lab_app.load_users()
+        users.append(
+            {
+                "id": "uploader",
+                "username": "uploader",
+                "password_hash": lab_app.generate_password_hash("uploader"),
+                "role": "uploader",
+                "created_at": lab_app.now_text(),
+                "updated_at": lab_app.now_text(),
+            }
+        )
+        lab_app.save_users(users)
+
     def sample_asset(self):
         return {
             "取得日期": "113.03.15",
@@ -119,6 +133,10 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("確定要將勾選的財產恢復使用？", page)
         self.assertIn("確定要刪除勾選的財產？", page)
         self.assertNotIn("管理後台", page)
+
+        response = self.client.get("/admin/users")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Uploader", response.get_data(as_text=True))
 
 
     def test_hidden_table_columns_are_only_on_detail_page(self):
@@ -308,6 +326,68 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("財產清單", page)
         self.assertNotIn("新增財產", page)
         self.assertNotIn("bulk-delete-form", page)
+
+    def test_uploader_can_only_upload_photos(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
+        self.create_uploader()
+
+        response = self.login("uploader", "uploader")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertNotIn("新增財產", page)
+        self.assertNotIn("編輯", page)
+        self.assertNotIn("刪除", page)
+
+        response = self.client.get(f"/assets/{asset['id']}")
+        self.assertEqual(response.status_code, 200)
+        detail_page = response.get_data(as_text=True)
+        self.assertIn("photo-upload-form", detail_page)
+        self.assertIn("上傳照片", detail_page)
+        self.assertNotIn("刪除照片", detail_page)
+        self.assertNotIn("更新狀態", detail_page)
+
+        response = self.client.post(
+            f"/assets/{asset['id']}/photos",
+            data={"photos": (BytesIO(b"fake image"), "uploaded.jpg")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已上傳 1 張照片", response.get_data(as_text=True))
+        updated = lab_app.load_assets()[0]
+        self.assertEqual(len(updated["photos"]), 1)
+        self.assertEqual(updated["photos"][0]["filename"], "uploaded.jpg")
+        self.assertEqual(updated["photos"][0]["uploaded_by"], "uploader")
+        self.assertEqual(updated["修改者"], "uploader")
+
+        response = self.client.post(
+            f"/admin/assets/{asset['id']}/photos/0/delete",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("此功能需要管理員權限", response.get_data(as_text=True))
+        self.assertEqual(len(lab_app.load_assets()[0]["photos"]), 1)
+
+    def test_viewer_cannot_upload_photos(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
+        self.create_viewer()
+        self.login("viewer", "viewer")
+
+        response = self.client.get(f"/assets/{asset['id']}")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("photo-upload-form", response.get_data(as_text=True))
+
+        response = self.client.post(
+            f"/assets/{asset['id']}/photos",
+            data={"photos": (BytesIO(b"fake image"), "viewer.jpg")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("此功能需要照片上傳權限", response.get_data(as_text=True))
+        self.assertEqual(lab_app.load_assets()[0]["photos"], [])
 
     def test_activity_logs_record_user_actions_and_show_on_users_page(self):
         asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")

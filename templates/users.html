@@ -16,8 +16,9 @@
     <label>
       <span>角色</span>
       <select name="role">
-        <option value="viewer">Viewer</option>
-        <option value="admin">Admin</option>
+        {% for value, label in role_options %}
+          <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
       </select>
     </label>
     <button class="button primary" type="submit">新增</button>
@@ -36,8 +37,9 @@
           <td>
             <form class="row-form" action="{{ url_for('user_update', user_id=user.id) }}" method="post">
               <select name="role">
-                <option value="viewer" {% if user.role == 'viewer' %}selected{% endif %}>Viewer</option>
-                <option value="admin" {% if user.role == 'admin' %}selected{% endif %}>Admin</option>
+                {% for value, label in role_options %}
+                  <option value="{{ value }}" {% if user.role == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
               </select>
               <input type="password" name="password" placeholder="新密碼">
               <button class="button small" type="submit">更新</button>

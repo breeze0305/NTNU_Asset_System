@@ -103,6 +103,12 @@ FILTER_OPERATORS = [
 NUMERIC_FILTER_FIELDS = {INDEX_FIELD, "數量", "金額", "使用年限"}
 SYSTEM_FIELDS = [INDEX_FIELD, "id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
+ROLE_OPTIONS = [
+    ("viewer", "Viewer"),
+    ("uploader", "Uploader"),
+    ("admin", "Admin"),
+]
+VALID_ROLES = {value for value, _label in ROLE_OPTIONS}
 
 
 STATIC_ASSET_DEFAULTS = {
@@ -405,6 +411,11 @@ def is_admin() -> bool:
     return bool(user and user.get("role") == "admin")
 
 
+def can_upload_photos() -> bool:
+    user = current_user()
+    return bool(user and user.get("role") in {"admin", "uploader"})
+
+
 def login_next_url() -> str:
     if request.method == "GET":
         return request.full_path.rstrip("?")
@@ -624,8 +635,10 @@ def inject_globals():
         "asset_preview_urls": asset_preview_urls,
         "filter_operators": FILTER_OPERATORS,
         "status_options": STATUS_OPTIONS,
+        "role_options": ROLE_OPTIONS,
         "current_user": current_user(),
         "is_admin": is_admin(),
+        "can_upload_photos": can_upload_photos(),
         "asset_live_filter_values": asset_live_filter_values,
         "asset_live_search_text": asset_live_search_text,
     }
@@ -700,6 +713,43 @@ def asset_detail(asset_id: str):
         abort(404)
     log_activity("查看財產", target_type="asset", target_id=asset_id, target_name=asset_display_name(asset))
     return render_template("detail.html", asset=asset)
+
+
+@app.post("/assets/<asset_id>/photos")
+@login_required
+def photo_upload(asset_id: str):
+    assets = load_assets()
+    asset = next((item for item in assets if item.get("id") == asset_id), None)
+    if not asset:
+        abort(404)
+    if not can_upload_photos():
+        log_activity(
+            "照片上傳權限被拒",
+            target_type="asset",
+            target_id=asset_id,
+            target_name=asset_display_name(asset),
+            detail="嘗試上傳照片但沒有 uploader 或 admin 權限",
+        )
+        flash("此功能需要照片上傳權限。", "error")
+        return redirect(url_for("asset_detail", asset_id=asset_id))
+
+    uploaded_photos = save_uploaded_photos(asset, request.files.getlist("photos"))
+    if not uploaded_photos:
+        flash("請選擇要上傳的照片。", "warning")
+        return redirect(url_for("asset_detail", asset_id=asset_id))
+    asset["修改日期"] = now_text()
+    asset["修改者"] = session.get("username", "admin")
+    save_assets(assets)
+    log_activity(
+        "上傳照片",
+        target_type="asset",
+        target_id=asset_id,
+        target_name=asset_display_name(asset),
+        detail="新增照片：" + "、".join(uploaded_photos),
+        metadata={"photos": uploaded_photos},
+    )
+    flash(f"已上傳 {len(uploaded_photos)} 張照片。", "success")
+    return redirect(url_for("asset_detail", asset_id=asset_id))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1125,13 +1175,13 @@ def users():
                 "id": uuid4().hex,
                 "username": username,
                 "password_hash": generate_password_hash(password),
-                "role": role if role in {"admin", "viewer"} else "viewer",
+                "role": role if role in VALID_ROLES else "viewer",
                 "created_at": now_text(),
                 "updated_at": now_text(),
             }
         )
         save_users(users)
-        log_activity("新增使用者", target_type="user", target_name=username, detail=f"新增使用者 {username}，角色 {role if role in {'admin', 'viewer'} else 'viewer'}")
+        log_activity("新增使用者", target_type="user", target_name=username, detail=f"新增使用者 {username}，角色 {role if role in VALID_ROLES else 'viewer'}")
         flash("已新增使用者。", "success")
         return redirect(url_for("users"))
     return render_template("users.html", users=users, activity_logs=list(reversed(load_activity_logs(limit=200))))
@@ -1147,7 +1197,7 @@ def user_update(user_id: str):
     role = request.form.get("role", user.get("role", "viewer"))
     password = request.form.get("password", "")
     old_role = user.get("role", "viewer")
-    new_role = role if role in {"admin", "viewer"} else "viewer"
+    new_role = role if role in VALID_ROLES else "viewer"
     user["role"] = new_role
     password_changed = bool(password)
     if password:

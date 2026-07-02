@@ -432,6 +432,14 @@ tr[hidden],
   overflow-wrap: anywhere;
 }
 
+.photo-upload-form {
+  margin-top: 18px;
+}
+
+.compact-photo-drop {
+  min-height: 260px;
+}
+
 .photo-lightbox {
   position: fixed;
   inset: 0;

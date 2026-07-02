@@ -65,6 +65,67 @@
   {% else %}
     <p class="muted">尚未上傳照片。</p>
   {% endif %}
+  {% if can_upload_photos %}
+    <form class="photo-upload-form" action="{{ url_for('photo_upload', asset_id=asset.id) }}" method="post" enctype="multipart/form-data">
+      <label class="file-field photo-drop-field compact-photo-drop" id="detail-photo-drop-field">
+        <input class="photo-drop-input" id="detail-photo-input" type="file" name="photos" accept="image/*" multiple required>
+        <span class="upload-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" role="img" focusable="false">
+            <path d="M12 16V7" />
+            <path d="M8.5 10.5 12 7l3.5 3.5" />
+            <path d="M7 17.5A4.5 4.5 0 0 1 7.7 8.6 5.5 5.5 0 0 1 18 10.5a3.5 3.5 0 0 1-.5 7H7Z" />
+          </svg>
+        </span>
+        <strong>上傳照片</strong>
+        <span class="drop-main-text">拖曳照片到這裡，或點擊選擇檔案</span>
+        <span class="file-pick-button">選擇檔案</span>
+        <span class="drop-support-text">
+          <span>jpg / jpeg / png / webp</span>
+          <span>可一次上傳多張圖片</span>
+        </span>
+        <span class="selected-file-text" id="detail-selected-file-text">尚未選擇任何檔案</span>
+      </label>
+      <div class="button-row">
+        <button class="button primary" type="submit">上傳照片</button>
+      </div>
+    </form>
+    <script>
+      (() => {
+        const dropField = document.getElementById('detail-photo-drop-field');
+        const input = document.getElementById('detail-photo-input');
+        const selectedText = document.getElementById('detail-selected-file-text');
+        if (!dropField || !input || !selectedText) return;
+
+        function updateSelectedText() {
+          const count = input.files ? input.files.length : 0;
+          selectedText.textContent = count > 0 ? `已選擇 ${count} 個檔案` : '尚未選擇任何檔案';
+        }
+
+        ['dragenter', 'dragover'].forEach((eventName) => {
+          dropField.addEventListener(eventName, (event) => {
+            event.preventDefault();
+            dropField.classList.add('is-dragging');
+          });
+        });
+
+        ['dragleave', 'drop'].forEach((eventName) => {
+          dropField.addEventListener(eventName, (event) => {
+            event.preventDefault();
+            dropField.classList.remove('is-dragging');
+          });
+        });
+
+        dropField.addEventListener('drop', (event) => {
+          if (event.dataTransfer && event.dataTransfer.files.length > 0) {
+            input.files = event.dataTransfer.files;
+            updateSelectedText();
+          }
+        });
+
+        input.addEventListener('change', updateSelectedText);
+      })();
+    </script>
+  {% endif %}
 </section>
 {% if asset.photos %}
   <div class="photo-lightbox" id="photo-lightbox" aria-hidden="true" role="dialog" aria-label="照片放大檢視">
