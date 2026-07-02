@@ -187,7 +187,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertEqual(page.count('class="asset-row has-photo-preview"'), 1)
         self.assertIn("asset-photo-preview", page)
-        self.assertIn("preview.offsetWidth || 420", page)
+        self.assertIn("preview.offsetWidth || 630", page)
         self.assertIn(f"/photos/{with_photo['id']}/one.jpg", page)
         self.assertIn(f"/photos/{with_photo['id']}/two.jpg", page)
         self.assertNotIn(f"/photos/{without_photo['id']}/", page)

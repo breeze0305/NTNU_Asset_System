@@ -754,7 +754,7 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   left: 0;
   top: 0;
   z-index: 30;
-  width: 420px;
+  width: 630px;
   aspect-ratio: 4 / 3;
   padding: 8px;
   border: 1px solid var(--line);
@@ -909,7 +909,7 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   }
 
   .asset-photo-preview {
-    width: min(420px, calc(100vw - 32px));
+    width: min(630px, calc(100vw - 32px));
   }
 
   .action-col,
