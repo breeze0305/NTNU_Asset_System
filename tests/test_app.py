@@ -105,6 +105,9 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("applyLiveFilters", page)
         self.assertIn("event.preventDefault()", page)
         self.assertIn("/activity/search", page)
+        self.assertIn('name="filter_logic"', page)
+        self.assertIn('<option value="and" selected>AND</option>', page)
+        self.assertIn('<option value="or" >OR</option>', page)
 
 
 
@@ -489,6 +492,62 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("3140101-003", page)
         self.assertNotIn("LOW-PRICE", page)
         self.assertNotIn("OTHER-PLACE", page)
+
+    def test_multi_field_filters_can_use_or_logic(self):
+        self.login()
+        first = self.sample_asset()
+        first["取得日期"] = "108.01.01"
+        first["財產編號"] = "YEAR-108"
+        second = self.sample_asset()
+        second["取得日期"] = "109.01.01"
+        second["財產編號"] = "YEAR-109"
+        third = self.sample_asset()
+        third["取得日期"] = "110.01.01"
+        third["財產編號"] = "YEAR-110"
+        lab_app.save_assets(
+            [
+                lab_app.normalize_asset(first, uploader="admin"),
+                lab_app.normalize_asset(second, uploader="admin"),
+                lab_app.normalize_asset(third, uploader="admin"),
+            ]
+        )
+
+        response = self.client.get(
+            "/",
+            query_string=[
+                ("filter_logic", "or"),
+                ("filter_field", "取得日期"),
+                ("filter_op", "contains"),
+                ("filter_value", "108"),
+                ("filter_field", "取得日期"),
+                ("filter_op", "contains"),
+                ("filter_value", "109"),
+            ],
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn('<option value="or" selected>OR</option>', page)
+        self.assertIn("YEAR-108", page)
+        self.assertIn("YEAR-109", page)
+        self.assertNotIn("YEAR-110", page)
+
+        response = self.client.get(
+            "/",
+            query_string=[
+                ("filter_logic", "and"),
+                ("filter_field", "取得日期"),
+                ("filter_op", "contains"),
+                ("filter_value", "108"),
+                ("filter_field", "取得日期"),
+                ("filter_op", "contains"),
+                ("filter_value", "109"),
+            ],
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertNotIn("YEAR-108", page)
+        self.assertNotIn("YEAR-109", page)
+        self.assertNotIn("YEAR-110", page)
 
     def test_status_is_manual_only_and_can_be_scrapped(self):
         self.login()

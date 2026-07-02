@@ -676,6 +676,12 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   margin-bottom: 14px;
 }
 
+.filter-logic-field {
+  display: block;
+  max-width: 180px;
+  margin-bottom: 14px;
+}
+
 .filter-list {
   display: grid;
   gap: 12px;

@@ -100,6 +100,7 @@ FILTER_OPERATORS = [
     ("lt", "小於"),
     ("lte", "小於等於"),
 ]
+FILTER_LOGIC_OPTIONS = [("and", "AND"), ("or", "OR")]
 NUMERIC_FILTER_FIELDS = {INDEX_FIELD, "數量", "金額", "使用年限"}
 SYSTEM_FIELDS = [INDEX_FIELD, "id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
@@ -556,6 +557,11 @@ def parse_filter_conditions(args) -> list[dict]:
     return conditions
 
 
+def parse_filter_logic(args) -> str:
+    logic = args.get("filter_logic", "and").lower()
+    return logic if logic in {"and", "or"} else "and"
+
+
 def asset_matches_condition(asset: dict, condition: dict) -> bool:
     field = condition["field"]
     operator = condition["op"]
@@ -582,7 +588,7 @@ def asset_matches_condition(asset: dict, condition: dict) -> bool:
     return False
 
 
-def visible_assets(query: str, filters: list[dict]) -> list[dict]:
+def visible_assets(query: str, filters: list[dict], filter_logic: str = "and") -> list[dict]:
     assets = load_assets()
     if query:
         lowered = query.lower()
@@ -592,7 +598,8 @@ def visible_assets(query: str, filters: list[dict]) -> list[dict]:
             if any(lowered in str(asset.get(field, "")).lower() for field in FILTER_FIELDS)
         ]
     if filters:
-        assets = [asset for asset in assets if all(asset_matches_condition(asset, item) for item in filters)]
+        matcher = any if filter_logic == "or" else all
+        assets = [asset for asset in assets if matcher(asset_matches_condition(asset, item) for item in filters)]
     return assets
 
 
@@ -634,6 +641,7 @@ def inject_globals():
         "field_labels": FIELD_LABELS,
         "asset_preview_urls": asset_preview_urls,
         "filter_operators": FILTER_OPERATORS,
+        "filter_logic_options": FILTER_LOGIC_OPTIONS,
         "status_options": STATUS_OPTIONS,
         "role_options": ROLE_OPTIONS,
         "current_user": current_user(),
@@ -654,19 +662,21 @@ def launch_background_workers():
 def index():
     query = request.args.get("q", "").strip()
     filters = parse_filter_conditions(request.args)
-    assets = visible_assets(query, filters)
+    filter_logic = parse_filter_logic(request.args)
+    assets = visible_assets(query, filters, filter_logic)
     detail_parts = []
     if query:
         detail_parts.append(f"搜尋：{query}")
     if filters:
         filter_text = "；".join(filter_condition_text(item) for item in filters)
+        detail_parts.append(f"篩選邏輯：{filter_logic.upper()}")
         detail_parts.append(f"篩選：{filter_text}")
     log_activity(
         "瀏覽財產清單",
         detail="；".join(detail_parts) if detail_parts else "未使用搜尋或篩選",
-        metadata={"query": query, "filters": filters, "result_count": len(assets)},
+        metadata={"query": query, "filters": filters, "filter_logic": filter_logic, "result_count": len(assets)},
     )
-    return render_template("index.html", assets=assets, query=query, filters=filter_rows(filters))
+    return render_template("index.html", assets=assets, query=query, filters=filter_rows(filters), filter_logic=filter_logic)
 
 
 @app.post("/activity/search")
@@ -674,6 +684,9 @@ def index():
 def activity_search():
     payload = request.get_json(silent=True) or {}
     query = str(payload.get("query", "")).strip()
+    filter_logic = str(payload.get("filter_logic", "and")).lower()
+    if filter_logic not in {"and", "or"}:
+        filter_logic = "and"
     raw_filters = payload.get("filters", [])
     filters = []
     if isinstance(raw_filters, list):
@@ -694,13 +707,14 @@ def activity_search():
     if query:
         detail_parts.append(f"搜尋：{query}")
     if filters:
+        detail_parts.append(f"篩選邏輯：{filter_logic.upper()}")
         detail_parts.append("篩選：" + "；".join(filter_condition_text(item) for item in filters))
     if not detail_parts:
         detail_parts.append("清除搜尋條件")
     log_activity(
         "即時搜尋財產清單",
         detail="；".join(detail_parts),
-        metadata={"query": query, "filters": filters, "result_count": result_count},
+        metadata={"query": query, "filters": filters, "filter_logic": filter_logic, "result_count": result_count},
     )
     return {"ok": True}
 

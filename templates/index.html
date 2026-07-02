@@ -20,6 +20,14 @@
     <span>搜尋</span>
     <input type="search" name="q" value="{{ query }}" placeholder="財產名稱、編號、使用人..." autocomplete="off">
   </label>
+  <label class="filter-logic-field">
+    <span>篩選邏輯</span>
+    <select name="filter_logic" id="filter-logic">
+      {% for value, label in filter_logic_options %}
+        <option value="{{ value }}" {% if filter_logic == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
 
   <div class="filter-list" id="filter-list">
     {% for row in filters %}
@@ -102,17 +110,19 @@
       })).filter((condition) => condition.field && condition.value.trim());
     }
 
-    function rowMatches(row, query, conditions) {
+    function rowMatches(row, query, conditions, filterLogic) {
       if (query && !normalizeText(row.dataset.searchText).includes(query)) return false;
+      if (conditions.length === 0) return true;
       let values = {};
       try {
         values = JSON.parse(row.dataset.filterValues || '{}');
       } catch (error) {
         values = {};
       }
-      return conditions.every((condition) => (
+      const matches = conditions.map((condition) => (
         conditionMatches(values[condition.field], condition.operator, condition.value)
       ));
+      return filterLogic === 'or' ? matches.some(Boolean) : matches.every(Boolean);
     }
 
     function updateSelectionAfterFilter() {
@@ -129,9 +139,10 @@
     function applyLiveFilters() {
       const query = normalizeText(form.querySelector('input[name="q"]')?.value || '');
       const conditions = activeConditions();
+      const filterLogic = form.querySelector('select[name="filter_logic"]')?.value || 'and';
       let visibleCount = 0;
       rows.forEach((row) => {
-        const visible = rowMatches(row, query, conditions);
+        const visible = rowMatches(row, query, conditions, filterLogic);
         row.hidden = !visible;
         if (visible) visibleCount += 1;
       });
@@ -151,6 +162,7 @@
       activityLogTimer = window.setTimeout(() => {
         const payload = {
           query: form.querySelector('input[name="q"]')?.value || '',
+          filter_logic: form.querySelector('select[name="filter_logic"]')?.value || 'and',
           filters: activeConditions(),
           result_count: lastVisibleCount,
         };
@@ -209,7 +221,7 @@
     });
 
     form.addEventListener('change', (event) => {
-      if (event.target.matches('select[name="filter_field"], select[name="filter_op"]')) {
+      if (event.target.matches('select[name="filter_field"], select[name="filter_op"], select[name="filter_logic"]')) {
         applyLiveFilters();
         scheduleActivityLog();
       }
