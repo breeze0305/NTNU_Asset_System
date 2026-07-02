@@ -101,7 +101,6 @@ FILTER_OPERATORS = [
     ("lte", "小於等於"),
 ]
 FILTER_LOGIC_OPTIONS = [("and", "AND"), ("or", "OR")]
-NUMERIC_FILTER_FIELDS = {INDEX_FIELD, "數量", "金額", "使用年限"}
 SYSTEM_FIELDS = [INDEX_FIELD, "id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
 ROLE_OPTIONS = [
