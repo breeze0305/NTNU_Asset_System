@@ -283,3 +283,11 @@ templates/             Jinja2 HTML 模板
 tests/test_app.py      unittest 測試
 data/                  執行期資料，不納入版本控制
 ```
+
+## License
+
+This project is proprietary software.
+
+Copyright (c) 2026.
+
+All rights reserved. Unauthorized copying, modification, redistribution, or commercial use is prohibited without prior written permission.
