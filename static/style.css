@@ -669,6 +669,19 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   display: block;
 }
 
+.filter-value-label > .filter-value-control {
+  margin-bottom: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+.filter-row input,
+.filter-row select {
+  box-sizing: border-box;
+  height: 42px;
+  min-height: 42px;
+}
+
 .filter-list {
   display: grid;
   gap: 12px;
