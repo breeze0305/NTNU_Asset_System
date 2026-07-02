@@ -353,23 +353,6 @@ tr[hidden],
   background: #fff;
 }
 
-.file-pick-button {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 172px;
-  min-height: 48px;
-  margin-top: 12px;
-  padding: 12px 24px;
-  border-radius: 8px;
-  background: var(--primary);
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 8px 18px rgba(39, 100, 184, 0.24);
-}
-
 .selected-file-text {
   min-height: 20px;
   margin-top: 2px;

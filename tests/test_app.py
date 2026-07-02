@@ -615,7 +615,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("photo-drop-field", edit_page)
         self.assertIn("上傳區域", edit_page)
         self.assertIn("upload-icon", edit_page)
-        self.assertIn("file-pick-button", edit_page)
+        self.assertNotIn("file-pick-button", edit_page)
         self.assertIn("拖曳照片到這裡，或點擊選擇檔案", edit_page)
         self.assertIn("jpg / jpeg / png / webp", edit_page)
         self.assertIn("單檔最大 10MB", edit_page)
