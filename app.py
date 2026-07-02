@@ -7,7 +7,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 from io import BytesIO
 from pathlib import Path
@@ -101,6 +101,18 @@ FILTER_OPERATORS = [
     ("lte", "小於等於"),
 ]
 FILTER_LOGIC_OPTIONS = [("and", "AND"), ("or", "OR")]
+DATE_FILTER_FIELDS = {"取得日期"}
+NUMBER_FILTER_FIELDS = {INDEX_FIELD, "數量", "金額", "使用年限"}
+SELECT_FILTER_FIELDS = {
+    "型式",
+    "廠牌",
+    "保管單位",
+    "保管人",
+    "使用單位",
+    "使用人",
+    "存置地點",
+    STATUS_FIELD,
+}
 SYSTEM_FIELDS = [INDEX_FIELD, "id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
 ROLE_OPTIONS = [
@@ -543,6 +555,28 @@ def parse_number(value: str) -> float | None:
         return None
 
 
+def parse_asset_date(value: str) -> date | None:
+    text = str(value).strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            pass
+    normalized = text.replace("/", ".").replace("-", ".")
+    parts = normalized.split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        year, month, day = (int(part) for part in parts)
+        if year < 1911:
+            year += 1911
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
 def parse_filter_conditions(args) -> list[dict]:
     fields = args.getlist("filter_field")
     operators = args.getlist("filter_op")
@@ -566,6 +600,40 @@ def asset_matches_condition(asset: dict, condition: dict) -> bool:
     operator = condition["op"]
     expected = condition["value"]
     actual = str(asset.get(field, ""))
+
+    if field in DATE_FILTER_FIELDS and operator != "contains":
+        actual_date = parse_asset_date(actual)
+        expected_date = parse_asset_date(expected)
+        if actual_date is None or expected_date is None:
+            return False
+        if operator == "equals":
+            return actual_date == expected_date
+        if operator == "gt":
+            return actual_date > expected_date
+        if operator == "gte":
+            return actual_date >= expected_date
+        if operator == "lt":
+            return actual_date < expected_date
+        if operator == "lte":
+            return actual_date <= expected_date
+        return False
+
+    if field in NUMBER_FILTER_FIELDS and operator != "contains":
+        actual_number = parse_number(actual)
+        expected_number = parse_number(expected)
+        if actual_number is None or expected_number is None:
+            return False
+        if operator == "equals":
+            return actual_number == expected_number
+        if operator == "gt":
+            return actual_number > expected_number
+        if operator == "gte":
+            return actual_number >= expected_number
+        if operator == "lt":
+            return actual_number < expected_number
+        if operator == "lte":
+            return actual_number <= expected_number
+        return False
 
     if operator == "contains":
         return expected.lower() in actual.lower()
@@ -609,6 +677,32 @@ def filter_rows(filters: list[dict], minimum_rows: int = 1) -> list[dict]:
     return rows
 
 
+def filter_field_kinds() -> dict[str, str]:
+    kinds = {}
+    for field in FILTER_FIELDS:
+        if field in DATE_FILTER_FIELDS:
+            kinds[field] = "date"
+        elif field in NUMBER_FILTER_FIELDS:
+            kinds[field] = "number"
+        elif field in SELECT_FILTER_FIELDS:
+            kinds[field] = "select"
+        else:
+            kinds[field] = "text"
+    return kinds
+
+
+def filter_value_options() -> dict[str, list[str]]:
+    assets = load_assets()
+    options = {field: [] for field in SELECT_FILTER_FIELDS}
+    for asset in assets:
+        for field in SELECT_FILTER_FIELDS:
+            value = str(asset.get(field, "")).strip()
+            if value and value not in options[field]:
+                options[field].append(value)
+    options[STATUS_FIELD] = list(STATUS_OPTIONS)
+    return {field: sorted(values) for field, values in options.items()}
+
+
 def asset_preview_urls(asset: dict) -> list[str]:
     urls = []
     for photo in asset.get("photos", []):
@@ -640,7 +734,10 @@ def inject_globals():
         "field_labels": FIELD_LABELS,
         "asset_preview_urls": asset_preview_urls,
         "filter_operators": FILTER_OPERATORS,
+        "filter_operator_labels": dict(FILTER_OPERATORS),
         "filter_logic_options": FILTER_LOGIC_OPTIONS,
+        "filter_field_kinds": filter_field_kinds(),
+        "filter_value_options": filter_value_options(),
         "status_options": STATUS_OPTIONS,
         "role_options": ROLE_OPTIONS,
         "current_user": current_user(),

@@ -108,6 +108,10 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn('name="filter_logic"', page)
         self.assertIn('<option value="and" selected>AND</option>', page)
         self.assertIn('<option value="or" >OR</option>', page)
+        self.assertIn(f'{json.dumps("取得日期")}: "date"', page)
+        self.assertIn(f'{json.dumps("金額")}: "number"', page)
+        self.assertIn(f'{json.dumps("保管人")}: "select"', page)
+        self.assertIn("filter-value-control", page)
 
 
 
@@ -518,11 +522,11 @@ class LabManagementSmokeTest(unittest.TestCase):
             query_string=[
                 ("filter_logic", "or"),
                 ("filter_field", "取得日期"),
-                ("filter_op", "contains"),
-                ("filter_value", "108"),
+                ("filter_op", "equals"),
+                ("filter_value", "2019-01-01"),
                 ("filter_field", "取得日期"),
-                ("filter_op", "contains"),
-                ("filter_value", "109"),
+                ("filter_op", "equals"),
+                ("filter_value", "2020-01-01"),
             ],
         )
         self.assertEqual(response.status_code, 200)
@@ -537,11 +541,11 @@ class LabManagementSmokeTest(unittest.TestCase):
             query_string=[
                 ("filter_logic", "and"),
                 ("filter_field", "取得日期"),
-                ("filter_op", "contains"),
-                ("filter_value", "108"),
+                ("filter_op", "equals"),
+                ("filter_value", "2019-01-01"),
                 ("filter_field", "取得日期"),
-                ("filter_op", "contains"),
-                ("filter_value", "109"),
+                ("filter_op", "equals"),
+                ("filter_value", "2020-01-01"),
             ],
         )
         self.assertEqual(response.status_code, 200)
@@ -549,6 +553,33 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertNotIn("YEAR-108", page)
         self.assertNotIn("YEAR-109", page)
         self.assertNotIn("YEAR-110", page)
+
+    def test_filter_options_use_database_values_for_select_fields(self):
+        self.login()
+        first = self.sample_asset()
+        first["保管人"] = "王小明"
+        first["型式"] = "Model-A"
+        second = self.sample_asset()
+        second["保管人"] = "李小華"
+        second["型式"] = "Model-B"
+        lab_app.save_assets(
+            [
+                lab_app.normalize_asset(first, uploader="admin"),
+                lab_app.normalize_asset(second, uploader="admin"),
+            ]
+        )
+
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn(
+            f'{json.dumps("保管人")}: {json.dumps(["李小華", "王小明"])}',
+            page,
+        )
+        self.assertIn(
+            f'{json.dumps("型式")}: {json.dumps(["Model-A", "Model-B"])}',
+            page,
+        )
 
     def test_status_is_manual_only_and_can_be_scrapped(self):
         self.login()

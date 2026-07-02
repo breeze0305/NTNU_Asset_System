@@ -665,6 +665,10 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   margin-bottom: 14px;
 }
 
+.filter-value-control {
+  display: block;
+}
+
 .filter-list {
   display: grid;
   gap: 12px;

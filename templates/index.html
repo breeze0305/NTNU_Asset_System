@@ -48,9 +48,11 @@
             {% endfor %}
           </select>
         </label>
-        <label>
+        <label class="filter-value-label">
           <span>值</span>
-          <input name="filter_value" value="{{ row.value }}" placeholder="例如 2000 或 aiot-lab">
+          <span class="filter-value-control" data-current-value="{{ row.value }}">
+            <input name="filter_value" value="{{ row.value }}" placeholder="例如 2000 或 aiot-lab">
+          </span>
         </label>
         <button class="button icon-button filter-remove" type="button" aria-label="移除篩選條件" title="移除篩選條件">-</button>
       </div>
@@ -73,6 +75,15 @@
     const rows = Array.from(document.querySelectorAll('.asset-row'));
     const countSummary = document.getElementById('asset-count-summary');
     const liveEmptyState = document.getElementById('live-empty-state');
+    const fieldKinds = {{ filter_field_kinds|tojson }};
+    const valueOptions = {{ filter_value_options|tojson }};
+    const operatorLabels = {{ filter_operator_labels|tojson }};
+    const operatorsByKind = {
+      date: ['equals', 'gte', 'lte', 'gt', 'lt'],
+      number: ['equals', 'gt', 'gte', 'lt', 'lte'],
+      select: ['equals', 'contains'],
+      text: ['contains', 'equals', 'gt', 'gte', 'lt', 'lte'],
+    };
     let activityLogTimer = null;
     let lastVisibleCount = rows.length;
 
@@ -85,14 +96,42 @@
       return Number.isFinite(parsed) ? parsed : null;
     }
 
-    function conditionMatches(fieldValue, operator, expectedValue) {
+    function parseDateValue(value) {
+      const text = String(value || '').trim();
+      if (!text) return null;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+        const parsed = new Date(`${text}T00:00:00`);
+        return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+      }
+      const parts = text.replace(/\//g, '.').replace(/-/g, '.').split('.');
+      if (parts.length !== 3) return null;
+      let [year, month, day] = parts.map((part) => Number(part));
+      if (![year, month, day].every(Number.isFinite)) return null;
+      if (year < 1911) year += 1911;
+      const parsed = new Date(year, month - 1, day);
+      return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+    }
+
+    function conditionMatches(field, fieldValue, operator, expectedValue) {
+      const kind = fieldKinds[field] || 'text';
       const actualText = normalizeText(fieldValue);
       const expectedText = normalizeText(expectedValue);
       if (!expectedText) return true;
-      if (['gt', 'gte', 'lt', 'lte'].includes(operator)) {
+      if (kind === 'date' && operator !== 'contains') {
+        const actualDate = parseDateValue(fieldValue);
+        const expectedDate = parseDateValue(expectedValue);
+        if (actualDate === null || expectedDate === null) return false;
+        if (operator === 'equals') return actualDate === expectedDate;
+        if (operator === 'gt') return actualDate > expectedDate;
+        if (operator === 'gte') return actualDate >= expectedDate;
+        if (operator === 'lt') return actualDate < expectedDate;
+        if (operator === 'lte') return actualDate <= expectedDate;
+      }
+      if (kind === 'number' && operator !== 'contains') {
         const actualNumber = parseNumber(fieldValue);
         const expectedNumber = parseNumber(expectedValue);
         if (actualNumber === null || expectedNumber === null) return false;
+        if (operator === 'equals') return actualNumber === expectedNumber;
         if (operator === 'gt') return actualNumber > expectedNumber;
         if (operator === 'gte') return actualNumber >= expectedNumber;
         if (operator === 'lt') return actualNumber < expectedNumber;
@@ -106,7 +145,7 @@
       return Array.from(list.querySelectorAll('.filter-row')).map((row) => ({
         field: row.querySelector('select[name="filter_field"]')?.value || '',
         operator: row.querySelector('select[name="filter_op"]')?.value || 'contains',
-        value: row.querySelector('input[name="filter_value"]')?.value || '',
+        value: row.querySelector('[name="filter_value"]')?.value || '',
       })).filter((condition) => condition.field && condition.value.trim());
     }
 
@@ -120,9 +159,67 @@
         values = {};
       }
       const matches = conditions.map((condition) => (
-        conditionMatches(values[condition.field], condition.operator, condition.value)
+        conditionMatches(condition.field, values[condition.field], condition.operator, condition.value)
       ));
       return filterLogic === 'or' ? matches.some(Boolean) : matches.every(Boolean);
+    }
+
+    function allowedOperatorsForField(field) {
+      const kind = fieldKinds[field] || 'text';
+      return operatorsByKind[kind] || operatorsByKind.text;
+    }
+
+    function syncOperatorOptions(row, field) {
+      const operatorSelect = row.querySelector('select[name="filter_op"]');
+      if (!operatorSelect) return;
+      const allowed = allowedOperatorsForField(field);
+      const previous = operatorSelect.value;
+      operatorSelect.innerHTML = '';
+      allowed.forEach((operator) => {
+        const option = document.createElement('option');
+        option.value = operator;
+        option.textContent = operatorLabels[operator] || operator;
+        operatorSelect.appendChild(option);
+      });
+      operatorSelect.value = allowed.includes(previous) ? previous : allowed[0];
+    }
+
+    function syncValueControl(row) {
+      const field = row.querySelector('select[name="filter_field"]')?.value || '';
+      const kind = fieldKinds[field] || 'text';
+      const wrapper = row.querySelector('.filter-value-control');
+      if (!wrapper) return;
+      const currentControl = row.querySelector('[name="filter_value"]');
+      const currentValue = currentControl ? currentControl.value : (wrapper.dataset.currentValue || '');
+      wrapper.innerHTML = '';
+      let control;
+      if (kind === 'select' && (valueOptions[field] || []).length > 0) {
+        control = document.createElement('select');
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = '請選擇';
+        control.appendChild(empty);
+        valueOptions[field].forEach((value) => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = value;
+          control.appendChild(option);
+        });
+      } else {
+        control = document.createElement('input');
+        control.type = kind === 'date' ? 'date' : (kind === 'number' ? 'number' : 'text');
+        if (kind === 'number') control.step = 'any';
+        control.placeholder = kind === 'date' ? '選擇日期' : (kind === 'number' ? '輸入數字' : '例如 2000 或 aiot-lab');
+      }
+      control.name = 'filter_value';
+      control.value = currentValue;
+      wrapper.appendChild(control);
+      wrapper.dataset.currentValue = currentValue;
+      syncOperatorOptions(row, field);
+    }
+
+    function syncAllFilterControls() {
+      list.querySelectorAll('.filter-row').forEach(syncValueControl);
     }
 
     function updateSelectionAfterFilter() {
@@ -189,8 +286,9 @@
       row.querySelectorAll('select').forEach((select, index) => {
         select.selectedIndex = index === 0 ? Array.from(select.options).findIndex((option) => option.value === '存置地點') : 0;
       });
-      row.querySelector('input[name="filter_value"]').value = '';
+      row.querySelector('.filter-value-control').dataset.currentValue = '';
       list.appendChild(row);
+      syncValueControl(row);
       updateRemoveButtons();
     });
 
@@ -215,13 +313,23 @@
 
     form.addEventListener('input', (event) => {
       if (!isComposing && event.target.matches('input[name="q"], input[name="filter_value"]')) {
+        if (event.target.name === 'filter_value') {
+          event.target.closest('.filter-value-control').dataset.currentValue = event.target.value;
+        }
         applyLiveFilters();
         scheduleActivityLog();
       }
     });
 
     form.addEventListener('change', (event) => {
-      if (event.target.matches('select[name="filter_field"], select[name="filter_op"], select[name="filter_logic"]')) {
+      if (event.target.matches('select[name="filter_field"]')) {
+        const row = event.target.closest('.filter-row');
+        if (row) syncValueControl(row);
+      }
+      if (event.target.matches('select[name="filter_field"], select[name="filter_op"], select[name="filter_logic"], select[name="filter_value"], input[name="filter_value"]')) {
+        if (event.target.name === 'filter_value') {
+          event.target.closest('.filter-value-control').dataset.currentValue = event.target.value;
+        }
         applyLiveFilters();
         scheduleActivityLog();
       }
@@ -234,6 +342,7 @@
     });
 
     updateRemoveButtons();
+    syncAllFilterControls();
     applyLiveFilters();
   });
 </script>
