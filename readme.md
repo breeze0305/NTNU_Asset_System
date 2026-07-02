@@ -1,10 +1,13 @@
-# Lab Asset Management System
+# NTNU Asset Management System
 
-實驗室財產管理系統是一個用 Flask 寫成的輕量級網頁工具，用來集中管理實驗室設備、電腦、儀器與其他財產資料。系統以 JSON 檔案保存資料，不需要額外資料庫，適合小型實驗室或少量使用者的內部管理情境。
+NTNU Asset Management System 是面向 NTNU（國立臺灣師範大學）使用情境設計的通用資產管理系統，可用於實驗室、研究室或小型單位集中管理設備、電腦、儀器與其他財產資料。
+
+系統以 Flask 撰寫，使用 JSON 檔案保存資料，不需要額外資料庫，適合校內少量使用者、內部網路或 Cloudflare Tunnel 等受控環境部署。
 
 ## 功能特色
 
 * 登入後才能使用系統
+* 以 NTNU 校內常見財產欄位與管理流程為核心
 * 三種角色權限：`admin`、`uploader`、`viewer`
 * 財產清單、詳細資料、照片管理
 * 即時關鍵字搜尋，不重新整理頁面
