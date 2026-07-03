@@ -898,6 +898,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         saved_asset = lab_app.read_json(lab_app.org_assets_file(), [])[0]
         self.assertIn("備註", saved_asset)
         self.assertEqual(saved_asset["index"], 1)
+        self.assertFalse(lab_app.ASSETS_FILE.exists())
 
     def test_admin_can_import_user_upload_json_without_system_fields(self):
         self.login()

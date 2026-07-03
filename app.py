@@ -271,10 +271,27 @@ def current_org_slug(default: str | None = DEFAULT_ORG_SLUG) -> str | None:
 
 def migrate_legacy_org_data() -> None:
     ensure_org_files(DEFAULT_ORG_SLUG)
-    if ASSETS_FILE.exists() and read_json(org_assets_file(DEFAULT_ORG_SLUG), []) == []:
-        write_json(org_assets_file(DEFAULT_ORG_SLUG), read_json(ASSETS_FILE, []))
-    if ACTIVITY_LOGS_FILE.exists() and read_json(org_activity_logs_file(DEFAULT_ORG_SLUG), []) == []:
-        write_json(org_activity_logs_file(DEFAULT_ORG_SLUG), read_json(ACTIVITY_LOGS_FILE, []))
+    if ASSETS_FILE.exists():
+        if read_json(org_assets_file(DEFAULT_ORG_SLUG), []) == []:
+            write_json(org_assets_file(DEFAULT_ORG_SLUG), read_json(ASSETS_FILE, []))
+        ASSETS_FILE.unlink(missing_ok=True)
+    if ACTIVITY_LOGS_FILE.exists():
+        if read_json(org_activity_logs_file(DEFAULT_ORG_SLUG), []) == []:
+            write_json(org_activity_logs_file(DEFAULT_ORG_SLUG), read_json(ACTIVITY_LOGS_FILE, []))
+        ACTIVITY_LOGS_FILE.unlink(missing_ok=True)
+    if BACKUP_STATE_FILE.exists() and not org_backup_state_file(DEFAULT_ORG_SLUG).exists():
+        shutil.copy2(BACKUP_STATE_FILE, org_backup_state_file(DEFAULT_ORG_SLUG))
+        BACKUP_STATE_FILE.unlink(missing_ok=True)
+    if BACKUPS_DIR.exists() and not any(org_backups_dir(DEFAULT_ORG_SLUG).iterdir()):
+        for path in BACKUPS_DIR.iterdir():
+            target = org_backups_dir(DEFAULT_ORG_SLUG) / path.name
+            if path.is_dir():
+                shutil.copytree(path, target, dirs_exist_ok=True)
+            elif path.is_file():
+                shutil.copy2(path, target)
+        shutil.rmtree(BACKUPS_DIR, ignore_errors=True)
+    elif BACKUPS_DIR.exists():
+        shutil.rmtree(BACKUPS_DIR, ignore_errors=True)
     if PHOTOS_DIR.exists() and not any(org_photos_dir(DEFAULT_ORG_SLUG).iterdir()):
         for path in PHOTOS_DIR.iterdir():
             target = org_photos_dir(DEFAULT_ORG_SLUG) / path.name
@@ -282,6 +299,9 @@ def migrate_legacy_org_data() -> None:
                 shutil.copytree(path, target, dirs_exist_ok=True)
             elif path.is_file():
                 shutil.copy2(path, target)
+        shutil.rmtree(PHOTOS_DIR, ignore_errors=True)
+    elif PHOTOS_DIR.exists():
+        shutil.rmtree(PHOTOS_DIR, ignore_errors=True)
 
 
 def ensure_global_admin(users: list[dict]) -> bool:
