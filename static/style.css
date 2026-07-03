@@ -381,6 +381,7 @@ tr[hidden],
 }
 
 .photo-zoom-trigger {
+  position: relative;
   display: block;
   width: 100%;
   min-height: 0;
@@ -390,6 +391,32 @@ tr[hidden],
   background: transparent;
   cursor: zoom-in;
   overflow: hidden;
+}
+
+.photo-zoom-trigger::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  color: var(--muted);
+  font-weight: 700;
+  background: #eef4fb;
+  content: "";
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.photo-zoom-trigger.is-loading::after {
+  content: "照片載入中...";
+  opacity: 1;
+}
+
+.photo-zoom-trigger.is-error::after {
+  color: #b91c1c;
+  background: #fff1f2;
+  content: "照片載入失敗";
+  opacity: 1;
 }
 
 .photo-zoom-trigger:hover,
@@ -406,6 +433,12 @@ tr[hidden],
   object-fit: cover;
   border-radius: 6px;
   background: #e9edf2;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.photo-item img.is-loaded {
+  opacity: 1;
 }
 
 .photo-item figcaption {
@@ -442,6 +475,20 @@ tr[hidden],
   pointer-events: auto;
 }
 
+.photo-lightbox.is-loading figure::after,
+.photo-lightbox.is-error figure::after {
+  display: block;
+  color: #f8fafc;
+  text-align: center;
+  font-weight: 700;
+  content: "照片載入中...";
+}
+
+.photo-lightbox.is-error figure::after {
+  color: #fecdd3;
+  content: "照片載入失敗，請稍後再試。";
+}
+
 .photo-lightbox figure {
   width: min(1100px, 100%);
   max-height: calc(100vh - 72px);
@@ -459,9 +506,16 @@ tr[hidden],
   background: #111827;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
   cursor: zoom-in;
+  opacity: 1;
   transform: scale(1);
   transform-origin: center center;
-  transition: transform 120ms ease;
+  transition: opacity 160ms ease, transform 120ms ease;
+}
+
+.photo-lightbox.is-loading img:not([src]),
+.photo-lightbox.is-error img:not([src]) {
+  min-height: 320px;
+  opacity: 0;
 }
 
 .photo-lightbox img.is-zoomed {
@@ -784,6 +838,32 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   transition: opacity 140ms ease, transform 140ms ease;
 }
 
+.asset-photo-preview::after {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-weight: 700;
+  background: #eef4fb;
+  border-radius: 6px;
+  content: "";
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.asset-photo-preview.is-loading::after {
+  content: "照片載入中...";
+  opacity: 1;
+}
+
+.asset-photo-preview.is-error::after {
+  color: #b91c1c;
+  background: #fff1f2;
+  content: "照片載入失敗";
+  opacity: 1;
+}
+
 .asset-photo-preview.is-visible {
   opacity: 1;
   transform: translateY(0) scale(1);
@@ -796,6 +876,12 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
   border-radius: 6px;
   object-fit: cover;
   background: #e9edf2;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.asset-photo-preview.is-loaded img {
+  opacity: 1;
 }
 
 .asset-row.has-photo-preview {

@@ -1156,7 +1156,7 @@ def photo(asset_id: str, filename: str):
     }
     if filename not in allowed_filenames:
         abort(404)
-    return send_from_directory(PHOTOS_DIR / asset_id, filename)
+    return send_from_directory(PHOTOS_DIR / asset_id, filename, max_age=60 * 60 * 24 * 30)
 
 
 @app.route("/admin/import", methods=["GET", "POST"])

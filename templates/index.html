@@ -438,6 +438,48 @@
       let timer = null;
       let photos = [];
       let photoIndex = 0;
+      let loadToken = 0;
+      const maxAttempts = 4;
+
+      function retryUrl(src, attempt) {
+        const url = new URL(src, window.location.href);
+        url.searchParams.set('_retry', `${Date.now()}-${attempt}`);
+        return url.toString();
+      }
+
+      function setPreviewState(state) {
+        preview.classList.toggle('is-loading', state === 'loading');
+        preview.classList.toggle('is-loaded', state === 'loaded');
+        preview.classList.toggle('is-error', state === 'error');
+      }
+
+      function preloadPreviewImage(src, attempt = 0, token = loadToken) {
+        const loader = new Image();
+        loader.onload = () => {
+          if (token !== loadToken) return;
+          previewImage.src = loader.src;
+          setPreviewState('loaded');
+        };
+        loader.onerror = () => {
+          if (token !== loadToken) return;
+          if (attempt >= maxAttempts - 1) {
+            previewImage.removeAttribute('src');
+            setPreviewState('error');
+            return;
+          }
+          window.setTimeout(() => {
+            preloadPreviewImage(src, attempt + 1, token);
+          }, 700 * (attempt + 1));
+        };
+        loader.src = attempt === 0 ? src : retryUrl(src, attempt);
+      }
+
+      function showPhoto(index) {
+        if (!photos[index]) return;
+        loadToken += 1;
+        setPreviewState('loading');
+        preloadPreviewImage(photos[index]);
+      }
 
       function positionPreview(event) {
         const gap = 18;
@@ -459,6 +501,7 @@
         preview.classList.remove('is-visible');
         preview.setAttribute('aria-hidden', 'true');
         previewImage.removeAttribute('src');
+        setPreviewState('loaded');
       }
 
       function startPreview(row, event) {
@@ -469,14 +512,14 @@
         }
         if (photos.length === 0) return;
         photoIndex = 0;
-        previewImage.src = photos[photoIndex];
         positionPreview(event);
         preview.classList.add('is-visible');
         preview.setAttribute('aria-hidden', 'false');
+        showPhoto(photoIndex);
         if (photos.length > 1) {
           timer = window.setInterval(() => {
             photoIndex = (photoIndex + 1) % photos.length;
-            previewImage.src = photos[photoIndex];
+            showPhoto(photoIndex);
           }, 2000);
         }
       }

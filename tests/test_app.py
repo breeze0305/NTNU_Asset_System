@@ -192,6 +192,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(page.count('class="asset-row has-photo-preview"'), 1)
         self.assertIn("asset-photo-preview", page)
         self.assertIn("preview.offsetWidth || 630", page)
+        self.assertIn("preloadPreviewImage", page)
+        self.assertIn("_retry", page)
         self.assertIn(f"/photos/{with_photo['id']}/one.jpg", page)
         self.assertIn(f"/photos/{with_photo['id']}/two.jpg", page)
         self.assertNotIn(f"/photos/{without_photo['id']}/", page)
@@ -212,6 +214,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("photo-lightbox", page)
         self.assertIn("放大查看 detail.jpg", page)
         self.assertIn(f"/photos/{asset['id']}/detail.jpg", page)
+        self.assertIn("data-resilient-image", page)
+        self.assertIn("preloadLightboxImage", page)
         self.assertIn("addEventListener('wheel'", page)
         self.assertIn("scale(${zoom})", page)
 
@@ -236,6 +240,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get(f"/photos/{asset['id']}/safe.jpg")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_data(), b"safe image")
+        self.assertIn("max-age=2592000", response.headers.get("Cache-Control", ""))
         response.close()
 
 
