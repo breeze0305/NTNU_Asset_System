@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}組織管理{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>組織管理</h1>
+    <p>全域 Admin 僅管理組織與各組織 Manager，不直接存取組織內財產資料。</p>
+  </div>
+</section>
+
+<section class="section-block">
+  <h2>建立組織</h2>
+  <form class="user-form" method="post">
+    <label><span>組織名稱</span><input name="name" placeholder="例如 aiot-lab" required></label>
+    <label><span>組織代號</span><input name="slug" placeholder="留空會由名稱產生"></label>
+    <label><span>第一個 Manager 帳號</span><input name="manager_username" required></label>
+    <label><span>Manager 密碼</span><input type="password" name="manager_password" required></label>
+    <button class="button primary" type="submit">建立</button>
+  </form>
+</section>
+
+{% for organization in organizations %}
+  <section class="section-block">
+    <div class="section-title-row">
+      <div>
+        <h2>{{ organization.name }}</h2>
+        <p class="muted">組織代號：{{ organization.slug }}</p>
+      </div>
+    </div>
+
+    <h3>新增 Manager</h3>
+    <form class="user-form" method="post" action="{{ url_for('organization_manager_create', org_slug=organization.slug) }}">
+      <label><span>帳號</span><input name="username" required></label>
+      <label><span>密碼</span><input type="password" name="password" required></label>
+      <button class="button primary" type="submit">新增 Manager</button>
+    </form>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Manager 帳號</th><th>建立時間</th><th>更新密碼</th><th>刪除</th></tr></thead>
+        <tbody>
+          {% for manager in organization.managers %}
+            <tr>
+              <td>{{ manager.username }}</td>
+              <td>{{ manager.created_at }}</td>
+              <td>
+                <form class="row-form" action="{{ url_for('organization_manager_update', org_slug=organization.slug, user_id=manager.id) }}" method="post">
+                  <input type="password" name="password" placeholder="新密碼" required>
+                  <button class="button small" type="submit">更新</button>
+                </form>
+              </td>
+              <td>
+                <form action="{{ url_for('organization_manager_delete', org_slug=organization.slug, user_id=manager.id) }}" method="post" onsubmit="return confirm('確定要刪除此 Manager？');">
+                  <button class="button danger small" type="submit">刪除</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endfor %}
+{% endblock %}

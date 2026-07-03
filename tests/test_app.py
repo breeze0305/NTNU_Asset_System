@@ -64,6 +64,21 @@ class LabManagementSmokeTest(unittest.TestCase):
         )
         lab_app.save_users(users)
 
+    def create_org_user(self, username, password, role, organization):
+        users = lab_app.load_users()
+        users.append(
+            {
+                "id": username,
+                "username": username,
+                "password_hash": lab_app.generate_password_hash(password),
+                "role": role,
+                "organization": organization,
+                "created_at": lab_app.now_text(),
+                "updated_at": lab_app.now_text(),
+            }
+        )
+        lab_app.save_users(users)
+
     def sample_asset(self):
         return {
             "取得日期": "113.03.15",
@@ -144,6 +159,93 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.client.get("/admin/users")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Uploader", response.get_data(as_text=True))
+
+    def test_global_admin_only_manages_organizations_and_managers(self):
+        response = self.login("system-admin", "admin")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("組織管理", page)
+        self.assertIn("aiot-lab", page)
+        self.assertNotIn("財產清單", page)
+        self.assertNotIn("新增財產", page)
+
+        response = self.client.get("/", follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("組織管理", response.get_data(as_text=True))
+
+        response = self.client.post(
+            "/admin/organizations",
+            data={
+                "name": "Second Lab",
+                "slug": "second-lab",
+                "manager_username": "second-manager",
+                "manager_password": "secret",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("Second Lab", page)
+        self.assertIn("second-manager", page)
+
+        self.client.post("/logout")
+        response = self.login("second-manager", "secret")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("財產清單", response.get_data(as_text=True))
+
+    def test_organizations_have_isolated_assets_photos_and_logs(self):
+        lab_app.save_assets([lab_app.normalize_asset({**self.sample_asset(), "財產編號": "AIOT-ONLY"}, uploader="admin")])
+        lab_app.save_organizations(
+            lab_app.load_organizations()
+            + [
+                {
+                    "id": "other-lab",
+                    "slug": "other-lab",
+                    "name": "Other Lab",
+                    "created_at": lab_app.now_text(),
+                    "updated_at": lab_app.now_text(),
+                }
+            ]
+        )
+        lab_app.ensure_org_files("other-lab")
+        self.create_org_user("other-manager", "other", "manager", "other-lab")
+        other_asset = lab_app.normalize_asset({**self.sample_asset(), "財產編號": "OTHER-ONLY"}, uploader="other-manager")
+        other_asset["photos"] = [{"filename": "secret.jpg", "path": f"photos/{other_asset['id']}/secret.jpg"}]
+        lab_app.save_assets([other_asset], org_slug="other-lab")
+        photo_dir = lab_app.org_photos_dir("other-lab") / other_asset["id"]
+        photo_dir.mkdir(parents=True, exist_ok=True)
+        (photo_dir / "secret.jpg").write_bytes(b"other photo")
+
+        self.login()
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("AIOT-ONLY", page)
+        self.assertNotIn("OTHER-ONLY", page)
+        response = self.client.get(f"/assets/{other_asset['id']}")
+        self.assertEqual(response.status_code, 404)
+        response = self.client.get(f"/photos/{other_asset['id']}/secret.jpg")
+        self.assertEqual(response.status_code, 404)
+
+        self.client.post("/logout")
+        self.login("other-manager", "other")
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("OTHER-ONLY", page)
+        self.assertNotIn("AIOT-ONLY", page)
+        response = self.client.get(f"/photos/{other_asset['id']}/secret.jpg")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_data(), b"other photo")
+        response.close()
+
+        lab_app.write_json(lab_app.org_activity_logs_file("aiot-lab"), [{"action": "AIOT_LOG"}])
+        lab_app.write_json(lab_app.org_activity_logs_file("other-lab"), [{"action": "OTHER_LOG"}])
+        response = self.client.get("/admin/users")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("OTHER_LOG", page)
+        self.assertNotIn("AIOT_LOG", page)
 
 
     def test_hidden_table_columns_are_only_on_detail_page(self):
@@ -379,7 +481,7 @@ class LabManagementSmokeTest(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("此功能需要管理員權限", response.get_data(as_text=True))
+        self.assertIn("此功能需要組織 Manager 權限", response.get_data(as_text=True))
         self.assertEqual(len(lab_app.load_assets()[0]["photos"]), 1)
 
     def test_viewer_cannot_upload_photos(self):
@@ -793,7 +895,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["金額"], "0")
         self.assertEqual(assets[0]["使用人"], "林政宏")
         self.assertEqual(assets[0]["存置地點"], "aiot-lab")
-        saved_asset = lab_app.read_json(lab_app.ASSETS_FILE, [])[0]
+        saved_asset = lab_app.read_json(lab_app.org_assets_file(), [])[0]
         self.assertIn("備註", saved_asset)
         self.assertEqual(saved_asset["index"], 1)
 
@@ -816,10 +918,10 @@ class LabManagementSmokeTest(unittest.TestCase):
 
     def test_local_backup_zip_includes_data_and_prunes_old_backups(self):
         lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
-        lab_app.write_json(lab_app.ACTIVITY_LOGS_FILE, [{"action": "測試"}])
-        lab_app.BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
+        lab_app.write_json(lab_app.org_activity_logs_file(), [{"action": "測試"}])
+        lab_app.org_backups_dir().mkdir(parents=True, exist_ok=True)
         for index in range(10):
-            old_backup = lab_app.BACKUPS_DIR / f"lab-assets-backup-202601{index + 1:02d}-000000.zip"
+            old_backup = lab_app.org_backups_dir() / f"lab-assets-backup-202601{index + 1:02d}-000000.zip"
             old_backup.write_bytes(b"old")
 
         backup_path = lab_app.create_data_backup(datetime(2026, 7, 1, 14, 30, 0))
@@ -828,8 +930,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         backups = lab_app.backup_files()
         self.assertEqual(len(backups), 8)
         self.assertIn(backup_path, backups)
-        self.assertFalse((lab_app.BACKUPS_DIR / "lab-assets-backup-20260101-000000.zip").exists())
-        state = lab_app.read_json(lab_app.BACKUP_STATE_FILE, {})
+        self.assertFalse((lab_app.org_backups_dir() / "lab-assets-backup-20260101-000000.zip").exists())
+        state = lab_app.read_json(lab_app.org_backup_state_file(), {})
         self.assertEqual(state["last_backup_file"], backup_path.name)
         self.assertEqual(state["interval_days"], 4)
         self.assertEqual(state["max_backups"], 8)
@@ -837,7 +939,6 @@ class LabManagementSmokeTest(unittest.TestCase):
         with zipfile.ZipFile(backup_path) as zf:
             names = set(zf.namelist())
         self.assertIn("assets.json", names)
-        self.assertIn("users.json", names)
         self.assertIn("activity_logs.json", names)
         self.assertFalse(any(name.startswith("backups/") for name in names))
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -17,6 +18,7 @@ from flask import (
     Flask,
     abort,
     flash,
+    has_request_context,
     redirect,
     render_template,
     request,
@@ -48,6 +50,9 @@ _backup_worker_started = False
 APP_HOST = "0.0.0.0"
 APP_PORT = 5007
 APP_DEBUG = False
+DEFAULT_ORG_SLUG = "aiot-lab"
+DEFAULT_ORG_NAME = "aiot-lab"
+GLOBAL_ADMIN_USERNAME = "system-admin"
 
 ASSET_FIELDS = [
     "取得日期",
@@ -118,9 +123,11 @@ ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
 ROLE_OPTIONS = [
     ("viewer", "Viewer"),
     ("uploader", "Uploader"),
-    ("admin", "Admin"),
+    ("manager", "Manager"),
 ]
-VALID_ROLES = {value for value, _label in ROLE_OPTIONS}
+ORG_ROLE_OPTIONS = ROLE_OPTIONS
+VALID_ORG_ROLES = {value for value, _label in ORG_ROLE_OPTIONS}
+GLOBAL_ADMIN_ROLE = "admin"
 
 
 STATIC_ASSET_DEFAULTS = {
@@ -157,12 +164,194 @@ def asset_field_default(field: str) -> str:
     return STATIC_ASSET_DEFAULTS.get(field, "")
 
 
+def normalize_org_slug(value: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(value or "").strip().lower()).strip("-")
+    return slug or DEFAULT_ORG_SLUG
+
+
+def organizations_file() -> Path:
+    return DATA_DIR / "organizations.json"
+
+
+def organizations_root() -> Path:
+    return DATA_DIR / "organizations"
+
+
+def org_data_dir(org_slug: str | None = None) -> Path:
+    return organizations_root() / normalize_org_slug(org_slug or DEFAULT_ORG_SLUG)
+
+
+def org_assets_file(org_slug: str | None = None) -> Path:
+    return org_data_dir(org_slug) / "assets.json"
+
+
+def org_photos_dir(org_slug: str | None = None) -> Path:
+    return org_data_dir(org_slug) / "photos"
+
+
+def org_activity_logs_file(org_slug: str | None = None) -> Path:
+    return org_data_dir(org_slug) / "activity_logs.json"
+
+
+def org_backups_dir(org_slug: str | None = None) -> Path:
+    return org_data_dir(org_slug) / "backups"
+
+
+def org_backup_state_file(org_slug: str | None = None) -> Path:
+    return org_data_dir(org_slug) / "backup_state.json"
+
+
+def global_activity_logs_file() -> Path:
+    return DATA_DIR / "global_activity_logs.json"
+
+
+def ensure_org_files(org_slug: str) -> None:
+    org_data_dir(org_slug).mkdir(parents=True, exist_ok=True)
+    org_photos_dir(org_slug).mkdir(parents=True, exist_ok=True)
+    org_backups_dir(org_slug).mkdir(parents=True, exist_ok=True)
+    if not org_assets_file(org_slug).exists():
+        write_json(org_assets_file(org_slug), [])
+    if not org_activity_logs_file(org_slug).exists():
+        write_json(org_activity_logs_file(org_slug), [])
+
+
+def load_organizations() -> list[dict]:
+    data = read_json(organizations_file(), [])
+    organizations = data if isinstance(data, list) else []
+    cleaned = []
+    changed = False
+    for item in organizations:
+        if not isinstance(item, dict):
+            changed = True
+            continue
+        slug = normalize_org_slug(item.get("slug") or item.get("id") or item.get("name"))
+        name = str(item.get("name") or slug).strip() or slug
+        org = {
+            "id": item.get("id") or slug,
+            "slug": slug,
+            "name": name,
+            "created_at": item.get("created_at") or now_text(),
+            "updated_at": item.get("updated_at") or item.get("created_at") or now_text(),
+        }
+        if org != item:
+            changed = True
+        cleaned.append(org)
+    if not any(org.get("slug") == DEFAULT_ORG_SLUG for org in cleaned):
+        cleaned.insert(
+            0,
+            {
+                "id": DEFAULT_ORG_SLUG,
+                "slug": DEFAULT_ORG_SLUG,
+                "name": DEFAULT_ORG_NAME,
+                "created_at": now_text(),
+                "updated_at": now_text(),
+            },
+        )
+        changed = True
+    if changed or not organizations_file().exists():
+        save_organizations(cleaned)
+    return cleaned
+
+
+def save_organizations(organizations: list[dict]) -> None:
+    write_json(organizations_file(), organizations)
+
+
+def find_organization(slug: str) -> dict | None:
+    normalized = normalize_org_slug(slug)
+    return next((org for org in load_organizations() if org.get("slug") == normalized), None)
+
+
+def current_org_slug(default: str | None = DEFAULT_ORG_SLUG) -> str | None:
+    user = current_user()
+    if user and user.get("role") != GLOBAL_ADMIN_ROLE:
+        return normalize_org_slug(user.get("organization") or default or DEFAULT_ORG_SLUG)
+    return default
+
+
+def migrate_legacy_org_data() -> None:
+    ensure_org_files(DEFAULT_ORG_SLUG)
+    if ASSETS_FILE.exists() and read_json(org_assets_file(DEFAULT_ORG_SLUG), []) == []:
+        write_json(org_assets_file(DEFAULT_ORG_SLUG), read_json(ASSETS_FILE, []))
+    if ACTIVITY_LOGS_FILE.exists() and read_json(org_activity_logs_file(DEFAULT_ORG_SLUG), []) == []:
+        write_json(org_activity_logs_file(DEFAULT_ORG_SLUG), read_json(ACTIVITY_LOGS_FILE, []))
+    if PHOTOS_DIR.exists() and not any(org_photos_dir(DEFAULT_ORG_SLUG).iterdir()):
+        for path in PHOTOS_DIR.iterdir():
+            target = org_photos_dir(DEFAULT_ORG_SLUG) / path.name
+            if path.is_dir():
+                shutil.copytree(path, target, dirs_exist_ok=True)
+            elif path.is_file():
+                shutil.copy2(path, target)
+
+
+def ensure_global_admin(users: list[dict]) -> bool:
+    if any(user.get("role") == GLOBAL_ADMIN_ROLE for user in users):
+        return False
+    username = GLOBAL_ADMIN_USERNAME
+    if not any(user.get("username") == "admin" for user in users):
+        username = "admin"
+    users.append(
+        {
+            "id": uuid4().hex,
+            "username": username,
+            "password_hash": generate_password_hash("admin"),
+            "role": GLOBAL_ADMIN_ROLE,
+            "scope": "global",
+            "organization": "",
+            "created_at": now_text(),
+            "updated_at": now_text(),
+        }
+    )
+    return True
+
+
+def migrate_users(users: list[dict]) -> tuple[list[dict], bool]:
+    changed = False
+    migrated = []
+    for item in users:
+        if not isinstance(item, dict):
+            changed = True
+            continue
+        user = dict(item)
+        user.setdefault("id", uuid4().hex)
+        user.setdefault("created_at", now_text())
+        user.setdefault("updated_at", user.get("created_at", now_text()))
+        role = user.get("role", "viewer")
+        if role == GLOBAL_ADMIN_ROLE and user.get("scope") != "global":
+            role = "manager"
+        if role not in VALID_ORG_ROLES and role != GLOBAL_ADMIN_ROLE:
+            role = "viewer"
+        user["role"] = role
+        if role == GLOBAL_ADMIN_ROLE:
+            user["organization"] = ""
+        else:
+            user["organization"] = normalize_org_slug(user.get("organization") or DEFAULT_ORG_SLUG)
+        if user != item:
+            changed = True
+        migrated.append(user)
+    changed = ensure_global_admin(migrated) or changed
+    return migrated, changed
+
+
 def ensure_storage() -> None:
     DATA_DIR.mkdir(exist_ok=True)
-    PHOTOS_DIR.mkdir(exist_ok=True)
-    BACKUPS_DIR.mkdir(exist_ok=True)
-    if not ASSETS_FILE.exists():
-        write_json(ASSETS_FILE, [])
+    organizations_root().mkdir(exist_ok=True)
+    if not organizations_file().exists():
+        write_json(
+            organizations_file(),
+            [
+                {
+                    "id": DEFAULT_ORG_SLUG,
+                    "slug": DEFAULT_ORG_SLUG,
+                    "name": DEFAULT_ORG_NAME,
+                    "created_at": now_text(),
+                    "updated_at": now_text(),
+                }
+            ],
+        )
+    for organization in load_organizations():
+        ensure_org_files(organization["slug"])
+    migrate_legacy_org_data()
     if not USERS_FILE.exists():
         write_json(
             USERS_FILE,
@@ -171,14 +360,19 @@ def ensure_storage() -> None:
                     "id": "admin",
                     "username": "admin",
                     "password_hash": generate_password_hash("admin"),
-                    "role": "admin",
+                    "role": "manager",
+                    "organization": DEFAULT_ORG_SLUG,
                     "created_at": now_text(),
                     "updated_at": now_text(),
                 }
             ],
         )
-    if not ACTIVITY_LOGS_FILE.exists():
-        write_json(ACTIVITY_LOGS_FILE, [])
+    users = read_json(USERS_FILE, [])
+    migrated_users, users_changed = migrate_users(users if isinstance(users, list) else [])
+    if users_changed:
+        write_json(USERS_FILE, migrated_users)
+    if not global_activity_logs_file().exists():
+        write_json(global_activity_logs_file(), [])
 
 
 def parse_datetime(value: str) -> datetime | None:
@@ -212,65 +406,73 @@ def backup_filename(created_at: datetime | None = None) -> str:
     return f"lab-assets-backup-{timestamp}.zip"
 
 
-def backup_files() -> list[Path]:
-    if not BACKUPS_DIR.exists():
+def backup_files(org_slug: str | None = None) -> list[Path]:
+    backup_dir = org_backups_dir(org_slug or DEFAULT_ORG_SLUG)
+    if not backup_dir.exists():
         return []
     return sorted(
-        BACKUPS_DIR.glob("lab-assets-backup-*.zip"),
+        backup_dir.glob("lab-assets-backup-*.zip"),
         key=lambda path: (path.stat().st_mtime, path.name),
     )
 
 
-def prune_old_backups() -> None:
-    files = backup_files()
+def prune_old_backups(org_slug: str | None = None) -> None:
+    files = backup_files(org_slug)
     for path in files[:-MAX_BACKUPS]:
         path.unlink(missing_ok=True)
 
 
-def should_create_backup(now: datetime | None = None) -> bool:
+def should_create_backup(now: datetime | None = None, org_slug: str | None = None) -> bool:
     now = now or datetime.now()
-    state = read_json(BACKUP_STATE_FILE, {})
+    state = read_json(org_backup_state_file(org_slug or DEFAULT_ORG_SLUG), {})
     last_backup_at = parse_datetime(state.get("last_backup_at", "")) if isinstance(state, dict) else None
     if not last_backup_at:
         return True
     return now - last_backup_at >= timedelta(days=BACKUP_INTERVAL_DAYS)
 
 
-def create_data_backup(created_at: datetime | None = None) -> Path:
+def create_data_backup(created_at: datetime | None = None, org_slug: str | None = None) -> Path:
     ensure_storage()
     created_at = created_at or datetime.now()
-    target = BACKUPS_DIR / backup_filename(created_at)
+    org_slug = normalize_org_slug(org_slug or DEFAULT_ORG_SLUG)
+    source_dir = org_data_dir(org_slug)
+    backup_dir = org_backups_dir(org_slug)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    target = backup_dir / backup_filename(created_at)
     temp_target = target.with_suffix(".zip.tmp")
     with zipfile.ZipFile(temp_target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in DATA_DIR.rglob("*"):
+        for path in source_dir.rglob("*"):
             if not path.is_file():
                 continue
-            relative = path.relative_to(DATA_DIR)
-            if relative.parts and relative.parts[0] == BACKUPS_DIR.name:
+            relative = path.relative_to(source_dir)
+            if relative.parts and relative.parts[0] == "backups":
                 continue
             if path == temp_target or path.suffix == ".tmp":
                 continue
             zf.write(path, relative.as_posix())
     temp_target.replace(target)
     write_json(
-        BACKUP_STATE_FILE,
+        org_backup_state_file(org_slug),
         {
             "last_backup_at": created_at.strftime("%Y-%m-%d %H:%M:%S"),
             "last_backup_file": target.name,
             "interval_days": BACKUP_INTERVAL_DAYS,
             "max_backups": MAX_BACKUPS,
+            "organization": org_slug,
         },
     )
-    prune_old_backups()
+    prune_old_backups(org_slug)
     return target
 
 
 def backup_worker_loop() -> None:
     while True:
         try:
-            if should_create_backup():
-                backup_path = create_data_backup()
-                app.logger.info("Created local backup: %s", backup_path)
+            for organization in load_organizations():
+                org_slug = organization["slug"]
+                if should_create_backup(org_slug=org_slug):
+                    backup_path = create_data_backup(org_slug=org_slug)
+                    app.logger.info("Created local backup for %s: %s", org_slug, backup_path)
         except Exception:
             app.logger.exception("Local backup failed")
         time.sleep(BACKUP_CHECK_SECONDS)
@@ -310,9 +512,10 @@ def ensure_asset_defaults(asset: dict) -> bool:
     return changed
 
 
-def load_assets() -> list[dict]:
+def load_assets(org_slug: str | None = None) -> list[dict]:
     ensure_storage()
-    data = read_json(ASSETS_FILE, [])
+    org_slug = normalize_org_slug(org_slug or current_org_slug() or DEFAULT_ORG_SLUG)
+    data = read_json(org_assets_file(org_slug), [])
     if not isinstance(data, list):
         return []
 
@@ -326,13 +529,14 @@ def load_assets() -> list[dict]:
         assets.append(item)
     changed = reindex_assets(assets) or changed
     if changed:
-        save_assets(assets)
+        save_assets(assets, org_slug=org_slug)
     return assets
 
 
-def save_assets(assets: list[dict]) -> None:
+def save_assets(assets: list[dict], org_slug: str | None = None) -> None:
+    org_slug = normalize_org_slug(org_slug or current_org_slug() or DEFAULT_ORG_SLUG)
     reindex_assets(assets)
-    write_json(ASSETS_FILE, assets)
+    write_json(org_assets_file(org_slug), assets)
 
 
 def load_users() -> list[dict]:
@@ -345,16 +549,27 @@ def save_users(users: list[dict]) -> None:
     write_json(USERS_FILE, users)
 
 
-def load_activity_logs(limit: int | None = None) -> list[dict]:
+def activity_logs_path_for(org_slug: str | None = None) -> Path:
+    if org_slug:
+        return org_activity_logs_file(org_slug)
+    if not has_request_context():
+        return org_activity_logs_file(DEFAULT_ORG_SLUG)
+    user = current_user()
+    if user and user.get("role") != GLOBAL_ADMIN_ROLE:
+        return org_activity_logs_file(user.get("organization") or DEFAULT_ORG_SLUG)
+    return global_activity_logs_file()
+
+
+def load_activity_logs(limit: int | None = None, org_slug: str | None = None) -> list[dict]:
     ensure_storage()
-    data = read_json(ACTIVITY_LOGS_FILE, [])
+    data = read_json(activity_logs_path_for(org_slug), [])
     logs = data if isinstance(data, list) else []
     logs = [item for item in logs if isinstance(item, dict)]
     return logs[-limit:] if limit else logs
 
 
-def save_activity_logs(logs: list[dict]) -> None:
-    write_json(ACTIVITY_LOGS_FILE, logs[-MAX_ACTIVITY_LOGS:])
+def save_activity_logs(logs: list[dict], org_slug: str | None = None) -> None:
+    write_json(activity_logs_path_for(org_slug), logs[-MAX_ACTIVITY_LOGS:])
 
 
 def log_activity(
@@ -367,17 +582,23 @@ def log_activity(
     metadata: dict | None = None,
     username: str | None = None,
     role: str | None = None,
+    org_slug: str | None = None,
 ) -> None:
     user = current_user()
     log_username = username if username is not None else (user.get("username") if user else "匿名")
     log_role = role if role is not None else (user.get("role") if user else "guest")
-    logs = load_activity_logs()
+    if org_slug:
+        org_slug = normalize_org_slug(org_slug)
+    elif user and user.get("role") != GLOBAL_ADMIN_ROLE:
+        org_slug = user.get("organization") or DEFAULT_ORG_SLUG
+    logs = load_activity_logs(org_slug=org_slug)
     logs.append(
         {
             "id": uuid4().hex,
             "time": now_text(),
             "username": log_username,
             "role": log_role,
+            "organization": org_slug or "",
             "action": action,
             "target_type": target_type,
             "target_id": target_id,
@@ -387,7 +608,7 @@ def log_activity(
             "ip": request.headers.get("X-Forwarded-For", request.remote_addr or ""),
         }
     )
-    save_activity_logs(logs)
+    save_activity_logs(logs, org_slug=org_slug)
 
 
 def asset_display_name(asset: dict) -> str:
@@ -412,6 +633,8 @@ def filter_condition_text(condition: dict) -> str:
 
 
 def current_user() -> dict | None:
+    if not has_request_context():
+        return None
     username = session.get("username")
     if not username:
         return None
@@ -420,12 +643,17 @@ def current_user() -> dict | None:
 
 def is_admin() -> bool:
     user = current_user()
-    return bool(user and user.get("role") == "admin")
+    return bool(user and user.get("role") == "manager")
+
+
+def is_system_admin() -> bool:
+    user = current_user()
+    return bool(user and user.get("role") == GLOBAL_ADMIN_ROLE)
 
 
 def can_upload_photos() -> bool:
     user = current_user()
-    return bool(user and user.get("role") in {"admin", "uploader"})
+    return bool(user and user.get("role") in {"manager", "uploader"})
 
 
 def login_next_url() -> str:
@@ -454,9 +682,26 @@ def admin_required(view):
             log_activity("未登入訪問被拒", detail=f"路徑：{request.path}", username="匿名", role="guest")
             flash("請先登入。", "warning")
             return redirect(url_for("login", next=login_next_url()))
-        if user.get("role") != "admin":
+        if user.get("role") != "manager":
             log_activity("管理功能訪問被拒", detail=f"路徑：{request.path}")
-            flash("此功能需要管理員權限。", "error")
+            flash("此功能需要組織 Manager 權限。", "error")
+            return redirect(url_for("organizations") if user.get("role") == GLOBAL_ADMIN_ROLE else url_for("index"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def system_admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        user = current_user()
+        if not user:
+            log_activity("未登入訪問被拒", detail=f"路徑：{request.path}", username="匿名", role="guest")
+            flash("請先登入。", "warning")
+            return redirect(url_for("login", next=login_next_url()))
+        if user.get("role") != GLOBAL_ADMIN_ROLE:
+            log_activity("全域管理功能訪問被拒", detail=f"路徑：{request.path}")
+            flash("此功能需要全域 Admin 權限。", "error")
             return redirect(url_for("index"))
         return view(*args, **kwargs)
 
@@ -516,7 +761,7 @@ def allowed_photo(filename: str) -> bool:
 
 def save_uploaded_photos(asset: dict, files) -> list[str]:
     uploaded = []
-    asset_dir = PHOTOS_DIR / asset["id"]
+    asset_dir = org_photos_dir(current_org_slug() or DEFAULT_ORG_SLUG) / asset["id"]
     asset_dir.mkdir(parents=True, exist_ok=True)
     photos = asset.setdefault("photos", [])
 
@@ -726,6 +971,9 @@ def asset_live_search_text(asset: dict) -> str:
 
 @app.context_processor
 def inject_globals():
+    user = current_user()
+    system_admin = bool(user and user.get("role") == GLOBAL_ADMIN_ROLE)
+    org_slug = None if system_admin else current_org_slug(None)
     return {
         "asset_fields": ASSET_FIELDS,
         "list_fields": LIST_FIELDS,
@@ -737,12 +985,14 @@ def inject_globals():
         "filter_operator_labels": dict(FILTER_OPERATORS),
         "filter_logic_options": FILTER_LOGIC_OPTIONS,
         "filter_field_kinds": filter_field_kinds(),
-        "filter_value_options": filter_value_options(),
+        "filter_value_options": {} if system_admin else filter_value_options(),
         "status_options": STATUS_OPTIONS,
-        "role_options": ROLE_OPTIONS,
-        "current_user": current_user(),
-        "is_admin": is_admin(),
-        "can_upload_photos": can_upload_photos(),
+        "role_options": ORG_ROLE_OPTIONS,
+        "current_user": user,
+        "is_admin": bool(user and user.get("role") == "manager"),
+        "is_system_admin": system_admin,
+        "can_upload_photos": bool(user and user.get("role") in {"manager", "uploader"}),
+        "current_organization": find_organization(org_slug) if org_slug else None,
         "asset_live_filter_values": asset_live_filter_values,
         "asset_live_search_text": asset_live_search_text,
     }
@@ -756,6 +1006,8 @@ def launch_background_workers():
 @app.get("/")
 @login_required
 def index():
+    if is_system_admin():
+        return redirect(url_for("organizations"))
     query = request.args.get("q", "").strip()
     filters = parse_filter_conditions(request.args)
     filter_logic = parse_filter_logic(request.args)
@@ -875,8 +1127,16 @@ def login():
             next_url = request.args.get("next", "")
             if next_url.startswith("/"):
                 return redirect(next_url)
+            if user.get("role") == GLOBAL_ADMIN_ROLE:
+                return redirect(url_for("organizations"))
             return redirect(url_for("index"))
-        log_activity("登入失敗", username=username or "匿名", role="guest", detail=f"嘗試登入帳號：{username or '空白'}")
+        log_activity(
+            "登入失敗",
+            username=username or "匿名",
+            role=user.get("role", "guest") if user else "guest",
+            org_slug=(user.get("organization") or DEFAULT_ORG_SLUG) if user and user.get("role") != GLOBAL_ADMIN_ROLE else None,
+            detail=f"嘗試登入帳號：{username or '空白'}",
+        )
         flash("帳號或密碼錯誤。", "error")
     return render_template("login.html")
 
@@ -893,7 +1153,7 @@ def logout():
 @app.get("/admin")
 @login_required
 def admin_redirect():
-    return redirect(url_for("index"))
+    return redirect(url_for("organizations") if is_system_admin() else url_for("index"))
 
 
 @app.route("/admin/assets/new", methods=["GET", "POST"])
@@ -1032,7 +1292,7 @@ def delete_assets_by_ids(asset_ids: set[str]) -> int:
             kept.append(asset)
     if deleted_ids:
         for asset_id in deleted_ids:
-            shutil.rmtree(PHOTOS_DIR / asset_id, ignore_errors=True)
+            shutil.rmtree(org_photos_dir(current_org_slug() or DEFAULT_ORG_SLUG) / asset_id, ignore_errors=True)
         save_assets(kept)
     return len(deleted_ids)
 
@@ -1122,9 +1382,9 @@ def photo_delete(asset_id: str, photo_index: int):
     if photo_index < 0 or photo_index >= len(photos):
         abort(404)
     photo = photos.pop(photo_index)
-    photo_path = DATA_DIR / photo.get("path", "")
+    photo_path = org_data_dir(current_org_slug() or DEFAULT_ORG_SLUG) / photo.get("path", "")
     try:
-        photo_path.resolve().relative_to(DATA_DIR.resolve())
+        photo_path.resolve().relative_to(org_data_dir(current_org_slug() or DEFAULT_ORG_SLUG).resolve())
         photo_path.unlink(missing_ok=True)
     except (ValueError, OSError):
         pass
@@ -1156,7 +1416,7 @@ def photo(asset_id: str, filename: str):
     }
     if filename not in allowed_filenames:
         abort(404)
-    return send_from_directory(PHOTOS_DIR / asset_id, filename, max_age=60 * 60 * 24 * 30)
+    return send_from_directory(org_photos_dir(current_org_slug() or DEFAULT_ORG_SLUG) / asset_id, filename, max_age=60 * 60 * 24 * 30)
 
 
 @app.route("/admin/import", methods=["GET", "POST"])
@@ -1227,7 +1487,7 @@ def import_zip_file(upload) -> int:
             imported = normalize_asset(raw, uploader=username)
             existing_photos = raw.get("photos", []) if isinstance(raw, dict) else []
             imported["photos"] = []
-            asset_photo_dir = PHOTOS_DIR / imported["id"]
+            asset_photo_dir = org_photos_dir(current_org_slug() or DEFAULT_ORG_SLUG) / imported["id"]
             asset_photo_dir.mkdir(parents=True, exist_ok=True)
             for photo_info in existing_photos if isinstance(existing_photos, list) else []:
                 rel = photo_info.get("path", "") if isinstance(photo_info, dict) else str(photo_info)
@@ -1250,6 +1510,135 @@ def import_zip_file(upload) -> int:
     return count
 
 
+def organization_managers(org_slug: str) -> list[dict]:
+    return [
+        user
+        for user in load_users()
+        if user.get("organization") == normalize_org_slug(org_slug) and user.get("role") == "manager"
+    ]
+
+
+@app.route("/admin/organizations", methods=["GET", "POST"])
+@system_admin_required
+def organizations():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        slug = normalize_org_slug(request.form.get("slug") or name)
+        manager_username = request.form.get("manager_username", "").strip()
+        manager_password = request.form.get("manager_password", "")
+        if not name or not manager_username or not manager_password:
+            flash("建立組織需要名稱、第一個 Manager 帳號與密碼。", "warning")
+            return redirect(url_for("organizations"))
+        organizations = load_organizations()
+        if any(org.get("slug") == slug for org in organizations):
+            flash("組織代號已存在。", "error")
+            return redirect(url_for("organizations"))
+        users = load_users()
+        if any(user.get("username") == manager_username for user in users):
+            flash("Manager 帳號已存在。", "error")
+            return redirect(url_for("organizations"))
+        now = now_text()
+        organizations.append({"id": slug, "slug": slug, "name": name, "created_at": now, "updated_at": now})
+        save_organizations(organizations)
+        ensure_org_files(slug)
+        users.append(
+            {
+                "id": uuid4().hex,
+                "username": manager_username,
+                "password_hash": generate_password_hash(manager_password),
+                "role": "manager",
+                "organization": slug,
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+        save_users(users)
+        log_activity("新增組織", target_type="organization", target_id=slug, target_name=name, detail=f"建立組織 {name}，第一個 Manager：{manager_username}")
+        flash("已建立組織與第一個 Manager。", "success")
+        return redirect(url_for("organizations"))
+
+    orgs = []
+    for organization in load_organizations():
+        org = dict(organization)
+        org["managers"] = organization_managers(org["slug"])
+        orgs.append(org)
+    return render_template("organizations.html", organizations=orgs)
+
+
+@app.post("/admin/organizations/<org_slug>/managers")
+@system_admin_required
+def organization_manager_create(org_slug: str):
+    organization = find_organization(org_slug)
+    if not organization:
+        abort(404)
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    if not username or not password:
+        flash("新增 Manager 需要帳號與密碼。", "warning")
+        return redirect(url_for("organizations"))
+    users = load_users()
+    if any(user.get("username") == username for user in users):
+        flash("使用者已存在。", "error")
+        return redirect(url_for("organizations"))
+    users.append(
+        {
+            "id": uuid4().hex,
+            "username": username,
+            "password_hash": generate_password_hash(password),
+            "role": "manager",
+            "organization": organization["slug"],
+            "created_at": now_text(),
+            "updated_at": now_text(),
+        }
+    )
+    save_users(users)
+    log_activity("新增組織 Manager", target_type="organization", target_id=organization["slug"], target_name=organization["name"], detail=f"新增 Manager：{username}")
+    flash("已新增 Manager。", "success")
+    return redirect(url_for("organizations"))
+
+
+@app.post("/admin/organizations/<org_slug>/managers/<user_id>/update")
+@system_admin_required
+def organization_manager_update(org_slug: str, user_id: str):
+    organization = find_organization(org_slug)
+    if not organization:
+        abort(404)
+    password = request.form.get("password", "")
+    if not password:
+        flash("請輸入新密碼。", "warning")
+        return redirect(url_for("organizations"))
+    users = load_users()
+    user = next((item for item in users if item.get("id") == user_id and item.get("organization") == organization["slug"] and item.get("role") == "manager"), None)
+    if not user:
+        abort(404)
+    user["password_hash"] = generate_password_hash(password)
+    user["updated_at"] = now_text()
+    save_users(users)
+    log_activity("更新組織 Manager", target_type="user", target_id=user_id, target_name=user.get("username", ""), detail=f"更新 {organization['name']} Manager 密碼")
+    flash("已更新 Manager。", "success")
+    return redirect(url_for("organizations"))
+
+
+@app.post("/admin/organizations/<org_slug>/managers/<user_id>/delete")
+@system_admin_required
+def organization_manager_delete(org_slug: str, user_id: str):
+    organization = find_organization(org_slug)
+    if not organization:
+        abort(404)
+    users = load_users()
+    managers = [user for user in users if user.get("organization") == organization["slug"] and user.get("role") == "manager"]
+    user = next((item for item in managers if item.get("id") == user_id), None)
+    if not user:
+        abort(404)
+    if len(managers) <= 1:
+        flash("每個組織至少需要保留一個 Manager。", "warning")
+        return redirect(url_for("organizations"))
+    save_users([item for item in users if item.get("id") != user_id])
+    log_activity("刪除組織 Manager", target_type="user", target_id=user_id, target_name=user.get("username", ""), detail=f"刪除 {organization['name']} Manager")
+    flash("已刪除 Manager。", "info")
+    return redirect(url_for("organizations"))
+
+
 @app.get("/admin/export.zip")
 @admin_required
 def export_zip():
@@ -1257,11 +1646,12 @@ def export_zip():
     log_activity("匯出資料", target_type="asset", detail="匯出 ZIP")
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.write(ASSETS_FILE, "assets.json")
-        if PHOTOS_DIR.exists():
-            for path in PHOTOS_DIR.rglob("*"):
+        org_slug = current_org_slug() or DEFAULT_ORG_SLUG
+        zf.write(org_assets_file(org_slug), "assets.json")
+        if org_photos_dir(org_slug).exists():
+            for path in org_photos_dir(org_slug).rglob("*"):
                 if path.is_file() and path.name != ".gitkeep":
-                    zf.write(path, path.relative_to(DATA_DIR).as_posix())
+                    zf.write(path, path.relative_to(org_data_dir(org_slug)).as_posix())
     buffer.seek(0)
     return send_file(buffer, as_attachment=True, download_name="lab-assets-export.zip", mimetype="application/zip")
 
@@ -1269,7 +1659,9 @@ def export_zip():
 @app.route("/admin/users", methods=["GET", "POST"])
 @admin_required
 def users():
-    users = load_users()
+    org_slug = current_org_slug() or DEFAULT_ORG_SLUG
+    all_users = load_users()
+    users = [user for user in all_users if user.get("organization") == org_slug and user.get("role") != GLOBAL_ADMIN_ROLE]
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
@@ -1277,21 +1669,22 @@ def users():
         if not username or not password:
             flash("新增使用者需要帳號與密碼。", "warning")
             return redirect(url_for("users"))
-        if any(user.get("username") == username for user in users):
+        if any(user.get("username") == username for user in all_users):
             flash("使用者已存在。", "error")
             return redirect(url_for("users"))
-        users.append(
+        all_users.append(
             {
                 "id": uuid4().hex,
                 "username": username,
                 "password_hash": generate_password_hash(password),
-                "role": role if role in VALID_ROLES else "viewer",
+                "role": role if role in VALID_ORG_ROLES else "viewer",
+                "organization": org_slug,
                 "created_at": now_text(),
                 "updated_at": now_text(),
             }
         )
-        save_users(users)
-        log_activity("新增使用者", target_type="user", target_name=username, detail=f"新增使用者 {username}，角色 {role if role in VALID_ROLES else 'viewer'}")
+        save_users(all_users)
+        log_activity("新增使用者", target_type="user", target_name=username, detail=f"新增使用者 {username}，角色 {role if role in VALID_ORG_ROLES else 'viewer'}")
         flash("已新增使用者。", "success")
         return redirect(url_for("users"))
     return render_template("users.html", users=users, activity_logs=list(reversed(load_activity_logs(limit=200))))
@@ -1301,13 +1694,19 @@ def users():
 @admin_required
 def user_update(user_id: str):
     users = load_users()
-    user = next((item for item in users if item.get("id") == user_id), None)
+    org_slug = current_org_slug() or DEFAULT_ORG_SLUG
+    user = next((item for item in users if item.get("id") == user_id and item.get("organization") == org_slug and item.get("role") != GLOBAL_ADMIN_ROLE), None)
     if not user:
         abort(404)
     role = request.form.get("role", user.get("role", "viewer"))
     password = request.form.get("password", "")
     old_role = user.get("role", "viewer")
-    new_role = role if role in VALID_ROLES else "viewer"
+    new_role = role if role in VALID_ORG_ROLES else "viewer"
+    if old_role == "manager" and new_role != "manager":
+        manager_count = sum(1 for item in users if item.get("role") == "manager" and item.get("organization") == org_slug)
+        if manager_count <= 1:
+            flash("至少需要保留一個 Manager。", "warning")
+            return redirect(url_for("users"))
     user["role"] = new_role
     password_changed = bool(password)
     if password:
@@ -1328,15 +1727,16 @@ def user_update(user_id: str):
 @admin_required
 def user_delete(user_id: str):
     users = load_users()
-    user = next((item for item in users if item.get("id") == user_id), None)
+    org_slug = current_org_slug() or DEFAULT_ORG_SLUG
+    user = next((item for item in users if item.get("id") == user_id and item.get("organization") == org_slug and item.get("role") != GLOBAL_ADMIN_ROLE), None)
     if not user:
         abort(404)
     if user.get("username") == session.get("username"):
         flash("不能刪除目前登入的帳號。", "warning")
         return redirect(url_for("users"))
-    admin_count = sum(1 for item in users if item.get("role") == "admin")
-    if user.get("role") == "admin" and admin_count <= 1:
-        flash("至少需要保留一個管理員。", "warning")
+    manager_count = sum(1 for item in users if item.get("role") == "manager" and item.get("organization") == org_slug)
+    if user.get("role") == "manager" and manager_count <= 1:
+        flash("至少需要保留一個 Manager。", "warning")
         return redirect(url_for("users"))
     save_users([item for item in users if item.get("id") != user_id])
     log_activity("刪除使用者", target_type="user", target_id=user_id, target_name=user.get("username", ""), detail=f"刪除使用者 {user.get('username', '')}")

@@ -8,29 +8,33 @@ NTNU Asset Management System 是面向 NTNU（國立臺灣師範大學）使用�
 
 * 登入後才能使用系統
 * 以 NTNU 校內常見財產欄位與管理流程為核心
-* 三種角色權限：`admin`、`uploader`、`viewer`
+* 支援多組織隔離，每個組織的財產、照片、操作紀錄與備份彼此分離
+* 全域 `admin` 僅管理組織與各組織 Manager
+* 組織內三種角色權限：`manager`、`uploader`、`viewer`
 * 財產清單、詳細資料、照片管理
 * 即時關鍵字搜尋，不重新整理頁面
 * 多條件篩選，支援 `AND` / `OR`
 * 篩選欄位會依資料型態切換輸入元件，例如日期選擇器、數字輸入與下拉選單
 * 數值篩選，例如金額大於指定數字
 * 滑鼠移到清單列時可預覽財產照片並自動輪播
-* 管理員可新增、編輯、刪除財產
-* 管理員可批次刪除、建議報廢、報廢、恢復使用
+* 組織 Manager 可新增、編輯、刪除財產
+* 組織 Manager 可批次刪除、建議報廢、報廢、恢復使用
 * 支援單筆或多筆 JSON 新增財產
 * 支援 JSON / ZIP 匯入與 ZIP 匯出
 * 操作紀錄，包含登入、搜尋、查看、資料異動與權限拒絕
-* 每 4 天自動建立本地 ZIP 備份，最多保留 8 份
+* 每個組織每 4 天自動建立本地 ZIP 備份，最多保留 8 份
 
 ## 角色權限
 
 | 角色 | 權限 |
 | --- | --- |
+| `admin` | 全域管理員，只能建立組織、管理組織 Manager，不直接存取任何組織的財產資料 |
+| `manager` | 組織內管理員，可管理該組織的財產、照片、狀態、匯入匯出、使用者與操作紀錄 |
 | `viewer` | 查看財產清單、詳細資料與照片，使用搜尋與篩選 |
 | `uploader` | 擁有 viewer 權限，並可在財產詳細頁上傳照片 |
-| `admin` | 管理財產、照片、狀態、匯入匯出、使用者與操作紀錄 |
 
 `uploader` 不能新增、編輯、刪除財產，不能修改狀態，也不能刪除照片。
+組織之間完全隔離；組織內使用者只能看到自己組織的財產、照片、匯入匯出資料與操作紀錄。
 
 ## 快速開始
 
@@ -78,14 +82,19 @@ http://localhost:5007
 
 ### 3. 預設帳號
 
-第一次啟動時，如果 `data/users.json` 不存在，系統會自動建立預設管理員：
+第一次啟動時，如果 `data/users.json` 不存在，系統會自動建立：
 
 ```text
+aiot-lab 組織 Manager
 帳號：admin
+密碼：admin
+
+全域 Admin
+帳號：system-admin
 密碼：admin
 ```
 
-正式使用前請立刻登入後修改預設密碼，並建立需要的 `viewer` 或 `uploader` 帳號。
+若既有系統已經有 `admin` 帳號，會被遷移為 `aiot-lab` 的 `manager`；全域 Admin 會使用 `system-admin/admin`。正式使用前請立刻修改預設密碼，並由全域 Admin 建立需要的組織與第一個 Manager。
 
 ## 資料儲存
 
@@ -93,15 +102,19 @@ http://localhost:5007
 
 ```text
 data/
-  assets.json          財產資料
-  users.json           使用者資料
-  activity_logs.json   操作紀錄
-  backup_state.json    自動備份狀態
-  backups/             本地自動備份 ZIP
-  photos/              財產照片
+  organizations.json           組織清單
+  users.json                   全域使用者清單
+  global_activity_logs.json    全域 Admin 操作紀錄
+  organizations/
+    aiot-lab/
+      assets.json              該組織財產資料
+      activity_logs.json       該組織操作紀錄
+      backup_state.json        該組織自動備份狀態
+      backups/                 該組織本地自動備份 ZIP
+      photos/                  該組織財產照片
 ```
 
-這些檔案預設不會被 Git 追蹤。`data/photos/.gitkeep` 只用來保留照片資料夾。
+這些檔案預設不會被 Git 追蹤。舊版單一組織資料會在啟動時歸入 `aiot-lab`。
 
 ## 財產欄位
 
@@ -143,7 +156,7 @@ data/
 
 ## JSON 新增格式
 
-管理員可以在新增財產頁上傳 JSON。JSON 新增支援單筆物件或多筆陣列，不支援圖片；圖片需在財產建立後手動上傳。
+組織 Manager 可以在新增財產頁上傳 JSON。JSON 新增支援單筆物件或多筆陣列，不支援圖片；圖片需在財產建立後手動上傳。
 
 單筆範例：
 
@@ -203,19 +216,19 @@ data/
 
 ## 匯入與匯出
 
-管理員可從主頁匯入資料：
+組織 Manager 可從主頁匯入資料：
 
 * `.json`：單筆或多筆財產資料
 * `.zip`：包含 `assets.json` 與 `photos/` 的資料包
 
-管理員也可匯出 ZIP。匯出內容包含：
+組織 Manager 也可匯出 ZIP。匯出內容只包含目前組織資料：
 
 * `assets.json`
 * `photos/`
 
 ## 操作紀錄
 
-管理員可在使用者管理頁查看最近 200 筆操作紀錄。系統最多保留最近 1000 筆紀錄。
+組織 Manager 可在使用者管理頁查看該組織最近 200 筆操作紀錄。各組織最多保留最近 1000 筆紀錄。
 
 紀錄事件包含：
 
@@ -227,18 +240,19 @@ data/
 * 單筆或批次修改狀態
 * 上傳或刪除照片
 * 匯入、匯出資料
-* 新增、更新、刪除使用者
+* 新增、更新、刪除組織內使用者
 
 ## 自動備份
 
 系統啟動後會在背景檢查備份狀態。預設規則：
 
-* 每 4 天建立一次 ZIP 備份
-* 備份位置：`data/backups/`
+* 每個組織每 4 天建立一次 ZIP 備份
+* 備份位置：`data/organizations/<organization-slug>/backups/`
 * 檔名格式：`lab-assets-backup-YYYYMMDD-HHMMSS.zip`
 * 最多保留 8 份
 * 超過時自動刪除最舊的備份
-* 新備份不會把 `data/backups/` 內的舊備份再次包進去
+* 新備份不會把該組織 `backups/` 內的舊備份再次包進去
+* 備份內容不包含其他組織資料
 
 ## 測試
 
@@ -255,6 +269,7 @@ conda run -n flask python -m unittest discover -s tests
 目前測試涵蓋：
 
 * 登入與角色權限
+* 組織管理與跨組織資料隔離
 * 財產清單與詳細頁
 * 即時搜尋與 AND / OR 篩選
 * JSON 新增與匯入匯出
@@ -269,9 +284,9 @@ conda run -n flask python -m unittest discover -s tests
 
 請務必：
 
-* 修改預設 `admin/admin` 密碼
+* 修改預設 `admin/admin` 與 `system-admin/admin` 密碼
 * 不要提交 `data/` 裡的正式資料
-* 定期下載或同步 `data/backups/`
+* 定期下載或同步各組織 `data/organizations/<organization-slug>/backups/`
 * 若暴露到公網，請補上 HTTPS、反向代理與額外存取控制
 
 ## 專案結構

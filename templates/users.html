@@ -4,12 +4,12 @@
 <section class="page-head">
   <div>
     <h1>使用者管理</h1>
-    <p>預設管理員帳號為 admin / admin，正式使用後建議先修改密碼。</p>
+    <p>{{ current_organization.name if current_organization else "目前組織" }} 內部使用者與操作紀錄。</p>
   </div>
 </section>
 
 <section class="section-block">
-  <h2>新增使用者</h2>
+  <h2>新增組織內使用者</h2>
   <form class="user-form" method="post">
     <label><span>帳號</span><input name="username" required></label>
     <label><span>密碼</span><input type="password" name="password" required></label>
@@ -60,7 +60,7 @@
   <div class="section-title-row">
     <div>
       <h2>操作紀錄</h2>
-      <p class="muted">顯示最近 200 筆登入、查詢、瀏覽、財產與使用者異動紀錄。</p>
+      <p class="muted">顯示此組織最近 200 筆登入、查詢、瀏覽、財產與使用者異動紀錄。</p>
     </div>
   </div>
   {% if activity_logs %}

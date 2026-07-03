@@ -8,9 +8,13 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="{{ url_for('index') }}">實驗室財產管理</a>
+    <a class="brand" href="{{ url_for('organizations') if is_system_admin else url_for('index') }}">實驗室財產管理</a>
     <nav class="nav">
-      <a href="{{ url_for('index') }}">財產清單</a>
+      {% if is_system_admin %}
+        <a href="{{ url_for('organizations') }}">組織管理</a>
+      {% else %}
+        <a href="{{ url_for('index') }}">財產清單</a>
+      {% endif %}
       {% if is_admin %}
         <a href="{{ url_for('users') }}">使用者</a>
       {% endif %}
@@ -19,7 +23,7 @@
           <button type="submit" class="link-button">登出 {{ current_user.username }}</button>
         </form>
       {% else %}
-        <a href="{{ url_for('login') }}">管理員登入</a>
+        <a href="{{ url_for('login') }}">登入</a>
       {% endif %}
     </nav>
   </header>
