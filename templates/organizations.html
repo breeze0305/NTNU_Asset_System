@@ -8,9 +8,9 @@
   </div>
 </section>
 
-<section class="section-block">
+<section class="section-block organization-create-section">
   <h2>建立組織</h2>
-  <form class="user-form" method="post">
+  <form class="user-form organization-form" method="post">
     <label><span>組織名稱</span><input name="name" placeholder="例如 aiot-lab" required></label>
     <label><span>組織代號</span><input name="slug" placeholder="留空會由名稱產生"></label>
     <label><span>第一個 Manager 帳號</span><input name="manager_username" required></label>
@@ -20,7 +20,7 @@
 </section>
 
 {% for organization in organizations %}
-  <section class="section-block">
+  <section class="section-block organization-card">
     <div class="section-title-row">
       <div>
         <h2>{{ organization.name }}</h2>
@@ -29,13 +29,13 @@
     </div>
 
     <h3>新增 Manager</h3>
-    <form class="user-form" method="post" action="{{ url_for('organization_manager_create', org_slug=organization.slug) }}">
+    <form class="user-form organization-form manager-create-form" method="post" action="{{ url_for('organization_manager_create', org_slug=organization.slug) }}">
       <label><span>帳號</span><input name="username" required></label>
       <label><span>密碼</span><input type="password" name="password" required></label>
       <button class="button primary" type="submit">新增 Manager</button>
     </form>
 
-    <div class="table-wrap">
+    <div class="table-wrap organization-managers-table">
       <table>
         <thead><tr><th>Manager 帳號</th><th>建立時間</th><th>更新密碼</th><th>刪除</th></tr></thead>
         <tbody>

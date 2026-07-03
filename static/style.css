@@ -581,6 +581,47 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .row-form { flex-wrap: nowrap; }
 .row-form input { min-width: 150px; }
 
+.organization-card,
+.organization-create-section {
+  padding: 20px;
+}
+
+.organization-card h3 {
+  margin: 18px 0 12px;
+}
+
+.organization-form {
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(160px, auto);
+  margin-bottom: 18px;
+}
+
+.organization-create-section .organization-form {
+  grid-template-columns: repeat(4, minmax(160px, 1fr)) minmax(110px, auto);
+}
+
+.manager-create-form {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.organization-managers-table {
+  margin-top: 16px;
+}
+
+.organization-managers-table table {
+  min-width: 760px;
+}
+
+.organization-managers-table .row-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  align-items: center;
+}
+
+.organization-managers-table .row-form input {
+  min-width: 0;
+}
+
 .section-title-row {
   display: flex;
   align-items: flex-start;
@@ -630,7 +671,10 @@ dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 
   .topbar, .page-head { align-items: stretch; flex-direction: column; }
   .nav { justify-content: flex-start; }
-  .toolbar, .form-grid, .note-photo-grid, .detail-grid, .system-info dl, .user-form {
+  .toolbar, .form-grid, .note-photo-grid, .detail-grid, .system-info dl, .user-form,
+  .organization-form,
+  .organization-create-section .organization-form,
+  .organization-managers-table .row-form {
     grid-template-columns: 1fr;
   }
   table { min-width: 760px; }
