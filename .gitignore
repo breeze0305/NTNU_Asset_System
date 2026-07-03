@@ -15,4 +15,3 @@ data/organizations/
 data/backup_state.json
 data/backups/
 data/photos/*
-!data/photos/.gitkeep
