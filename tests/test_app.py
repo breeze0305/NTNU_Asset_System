@@ -165,6 +165,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
         self.assertIn("組織管理", page)
+        self.assertIn("全域 Admin 密碼", page)
         self.assertIn("aiot-lab", page)
         self.assertNotIn("財產清單", page)
         self.assertNotIn("新增財產", page)
@@ -192,6 +193,38 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.login("second-manager", "secret")
         self.assertEqual(response.status_code, 200)
         self.assertIn("財產清單", response.get_data(as_text=True))
+
+    def test_global_admin_can_change_own_password(self):
+        self.login("system-admin", "admin")
+        response = self.client.post(
+            "/admin/account/password",
+            data={"password": "new-admin-pass", "password_confirm": "new-admin-pass"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已更新全域 Admin 密碼", response.get_data(as_text=True))
+
+        self.client.post("/logout")
+        response = self.login("system-admin", "admin")
+        self.assertIn("帳號或密碼錯誤", response.get_data(as_text=True))
+        response = self.login("system-admin", "new-admin-pass")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("組織管理", response.get_data(as_text=True))
+
+    def test_global_admin_password_update_requires_confirmation(self):
+        self.login("system-admin", "admin")
+        response = self.client.post(
+            "/admin/account/password",
+            data={"password": "one", "password_confirm": "two"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("兩次輸入的密碼不一致", response.get_data(as_text=True))
+
+        self.client.post("/logout")
+        response = self.login("system-admin", "admin")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("組織管理", response.get_data(as_text=True))
 
     def test_organizations_have_isolated_assets_photos_and_logs(self):
         lab_app.save_assets([lab_app.normalize_asset({**self.sample_asset(), "財產編號": "AIOT-ONLY"}, uploader="admin")])

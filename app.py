@@ -1591,6 +1591,29 @@ def organizations():
     return render_template("organizations.html", organizations=orgs)
 
 
+@app.post("/admin/account/password")
+@system_admin_required
+def system_admin_password_update():
+    password = request.form.get("password", "")
+    password_confirm = request.form.get("password_confirm", "")
+    if not password:
+        flash("請輸入新密碼。", "warning")
+        return redirect(url_for("organizations"))
+    if password != password_confirm:
+        flash("兩次輸入的密碼不一致。", "error")
+        return redirect(url_for("organizations"))
+    users = load_users()
+    user = next((item for item in users if item.get("username") == session.get("username") and item.get("role") == GLOBAL_ADMIN_ROLE), None)
+    if not user:
+        abort(404)
+    user["password_hash"] = generate_password_hash(password)
+    user["updated_at"] = now_text()
+    save_users(users)
+    log_activity("更新全域 Admin 密碼", target_type="user", target_id=user.get("id", ""), target_name=user.get("username", ""), detail="全域 Admin 更新自己的密碼")
+    flash("已更新全域 Admin 密碼。", "success")
+    return redirect(url_for("organizations"))
+
+
 @app.post("/admin/organizations/<org_slug>/managers")
 @system_admin_required
 def organization_manager_create(org_slug: str):

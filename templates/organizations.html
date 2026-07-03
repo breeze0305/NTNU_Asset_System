@@ -8,6 +8,15 @@
   </div>
 </section>
 
+<section class="section-block organization-account-section">
+  <h2>全域 Admin 密碼</h2>
+  <form class="user-form organization-form" method="post" action="{{ url_for('system_admin_password_update') }}">
+    <label><span>新密碼</span><input type="password" name="password" autocomplete="new-password" required></label>
+    <label><span>確認新密碼</span><input type="password" name="password_confirm" autocomplete="new-password" required></label>
+    <button class="button primary" type="submit">更新密碼</button>
+  </form>
+</section>
+
 <section class="section-block organization-create-section">
   <h2>建立組織</h2>
   <form class="user-form organization-form" method="post">
