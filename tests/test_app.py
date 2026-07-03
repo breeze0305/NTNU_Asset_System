@@ -939,8 +939,12 @@ class LabManagementSmokeTest(unittest.TestCase):
 
         with zipfile.ZipFile(backup_path) as zf:
             names = set(zf.namelist())
+            backup_users = json.loads(zf.read("users.json").decode("utf-8"))
         self.assertIn("assets.json", names)
+        self.assertIn("users.json", names)
         self.assertIn("activity_logs.json", names)
+        self.assertTrue(all(user.get("organization") == "aiot-lab" for user in backup_users))
+        self.assertFalse(any(user.get("role") == "admin" for user in backup_users))
         self.assertFalse(any(name.startswith("backups/") for name in names))
 
 

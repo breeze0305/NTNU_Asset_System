@@ -470,6 +470,12 @@ def create_data_backup(created_at: datetime | None = None, org_slug: str | None 
             if path == temp_target or path.suffix == ".tmp":
                 continue
             zf.write(path, relative.as_posix())
+        organization_users = [
+            user
+            for user in load_users()
+            if user.get("organization") == org_slug and user.get("role") != GLOBAL_ADMIN_ROLE
+        ]
+        zf.writestr("users.json", json.dumps(organization_users, ensure_ascii=False, indent=2) + "\n")
     temp_target.replace(target)
     write_json(
         org_backup_state_file(org_slug),
