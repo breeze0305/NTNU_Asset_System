@@ -11,6 +11,7 @@
 <section class="section-block">
   <h2>新增組織內使用者</h2>
   <form class="user-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label><span>帳號</span><input name="username" required></label>
     <label><span>密碼</span><input type="password" name="password" required></label>
     <label>
@@ -36,6 +37,7 @@
           <td>{{ user.created_at }}</td>
           <td>
             <form class="row-form" action="{{ url_for('user_update', user_id=user.id) }}" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <select name="role">
                 {% for value, label in role_options %}
                   <option value="{{ value }}" {% if user.role == value %}selected{% endif %}>{{ label }}</option>
@@ -47,6 +49,7 @@
           </td>
           <td>
             <form action="{{ url_for('user_delete', user_id=user.id) }}" method="post" onsubmit="return confirm('確定要刪除此使用者？');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="button danger small" type="submit">刪除</button>
             </form>
           </td>

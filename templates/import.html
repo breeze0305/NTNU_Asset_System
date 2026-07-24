@@ -10,6 +10,7 @@
 </section>
 
 <form class="upload-panel" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label class="file-field">
     <span>選擇檔案</span>
     <input type="file" name="file" accept=".json,.zip" required>

@@ -1,4 +1,5 @@
 import json
+import re
 import tempfile
 import threading
 import time
@@ -141,6 +142,49 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("filter-value-control", page)
 
 
+
+    def test_csrf_protects_form_and_json_posts(self):
+        original_setting = lab_app.app.config.get("WTF_CSRF_ENABLED")
+        lab_app.app.config["WTF_CSRF_ENABLED"] = True
+        try:
+            response = self.client.post(
+                "/login",
+                data={"username": "admin", "password": "admin"},
+            )
+            self.assertEqual(response.status_code, 400)
+
+            login_page = self.client.get("/login")
+            login_html = login_page.get_data(as_text=True)
+            token_match = re.search(r'name="csrf_token" value="([^"]+)"', login_html)
+            self.assertIsNotNone(token_match)
+            token = token_match.group(1)
+            response = self.client.post(
+                "/login",
+                data={"username": "admin", "password": "admin", "csrf_token": token},
+                follow_redirects=False,
+            )
+            self.assertEqual(response.status_code, 302)
+
+            index_page = self.client.get("/")
+            index_html = index_page.get_data(as_text=True)
+            self.assertIn('<meta name="csrf-token"', index_html)
+            self.assertIn('name="csrf_token"', index_html)
+            self.assertIn("X-CSRFToken", index_html)
+            meta_match = re.search(r'<meta name="csrf-token" content="([^"]+)">', index_html)
+            self.assertIsNotNone(meta_match)
+            token = meta_match.group(1)
+
+            payload = {"query": "", "filters": [], "filter_logic": "and", "result_count": 0}
+            response = self.client.post("/activity/search", json=payload)
+            self.assertEqual(response.status_code, 400)
+            response = self.client.post(
+                "/activity/search",
+                json=payload,
+                headers={"X-CSRFToken": token},
+            )
+            self.assertEqual(response.status_code, 200)
+        finally:
+            lab_app.app.config["WTF_CSRF_ENABLED"] = original_setting
 
     def test_admin_actions_are_available_on_homepage(self):
         lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])

@@ -9,6 +9,7 @@
 </section>
 
 <form class="asset-form" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="form-grid">
     {% for field in asset_fields if field != '備註' %}
       <label>
@@ -155,6 +156,7 @@
     </ul>
   </div>
   <form class="upload-panel compact" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="mode" value="json">
     <label class="file-field">
       <span>選擇 JSON 檔案</span>

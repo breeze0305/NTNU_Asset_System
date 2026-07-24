@@ -4,6 +4,7 @@
 <section class="login-panel">
   <h1>系統登入</h1>
   <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>
       <span>帳號</span>
       <input name="username" autocomplete="username" required>

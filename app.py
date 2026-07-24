@@ -30,12 +30,14 @@ from flask import (
     session,
     url_for,
 )
+from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "dev-change-me"
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
+csrf = CSRFProtect(app)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"

@@ -11,6 +11,7 @@
 <section class="section-block organization-account-section">
   <h2>全域 Admin 密碼</h2>
   <form class="user-form organization-form" method="post" action="{{ url_for('system_admin_password_update') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label><span>新密碼</span><input type="password" name="password" autocomplete="new-password" required></label>
     <label><span>確認新密碼</span><input type="password" name="password_confirm" autocomplete="new-password" required></label>
     <button class="button primary" type="submit">更新密碼</button>
@@ -20,6 +21,7 @@
 <section class="section-block organization-create-section">
   <h2>建立組織</h2>
   <form class="user-form organization-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label><span>組織名稱</span><input name="name" placeholder="例如 aiot-lab" required></label>
     <label><span>組織代號</span><input name="slug" placeholder="留空會由名稱產生"></label>
     <label><span>第一個 Manager 帳號</span><input name="manager_username" required></label>
@@ -39,6 +41,7 @@
 
     <h3>新增 Manager</h3>
     <form class="user-form organization-form manager-create-form" method="post" action="{{ url_for('organization_manager_create', org_slug=organization.slug) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label><span>帳號</span><input name="username" required></label>
       <label><span>密碼</span><input type="password" name="password" required></label>
       <button class="button primary" type="submit">新增 Manager</button>
@@ -54,12 +57,14 @@
               <td>{{ manager.created_at }}</td>
               <td>
                 <form class="row-form" action="{{ url_for('organization_manager_update', org_slug=organization.slug, user_id=manager.id) }}" method="post">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="password" name="password" placeholder="新密碼" required>
                   <button class="button small" type="submit">更新</button>
                 </form>
               </td>
               <td>
                 <form action="{{ url_for('organization_manager_delete', org_slug=organization.slug, user_id=manager.id) }}" method="post" onsubmit="return confirm('確定要刪除此 Manager？');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="button danger small" type="submit">刪除</button>
                 </form>
               </td>

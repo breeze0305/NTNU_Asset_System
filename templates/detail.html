@@ -10,6 +10,7 @@
     <div class="button-row">
       <a class="button" href="{{ url_for('asset_edit', asset_id=asset.id) }}">編輯</a>
       <form action="{{ url_for('asset_delete', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要刪除這筆財產？');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="button danger" type="submit">刪除</button>
       </form>
     </div>
@@ -20,6 +21,7 @@
   <h2>狀態</h2>
   {% if is_admin %}
     <form class="status-form" action="{{ url_for('asset_status_update', asset_id=asset.id) }}" method="post" onsubmit="return confirm('確定要更新財產狀態？');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>
         <span>目前狀態</span>
         <select name="狀態">
@@ -56,6 +58,7 @@
           <figcaption>{{ photo.filename }}</figcaption>
           {% if is_admin %}
             <form action="{{ url_for('photo_delete', asset_id=asset.id, photo_index=loop.index0) }}" method="post" onsubmit="return confirm('確定要刪除這張照片？');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="button danger small" type="submit">刪除照片</button>
             </form>
           {% endif %}
@@ -67,6 +70,7 @@
   {% endif %}
   {% if can_upload_photos %}
     <form class="photo-upload-form" action="{{ url_for('photo_upload', asset_id=asset.id) }}" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="file-field photo-drop-field compact-photo-drop" id="detail-photo-drop-field">
         <input class="photo-drop-input" id="detail-photo-input" type="file" name="photos" accept="image/*" multiple required>
         <span class="upload-icon" aria-hidden="true">
