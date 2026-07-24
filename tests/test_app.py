@@ -1184,6 +1184,140 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(saved_asset["index"], 1)
         self.assertFalse(lab_app.ASSETS_FILE.exists())
 
+    def test_asset_number_and_subnumber_combination_is_unique(self):
+        self.login()
+        original = self.sample_asset()
+        response = self.client.post("/admin/assets/new", data=original, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(lab_app.load_assets()), 1)
+
+        duplicate = dict(original)
+        duplicate["財產名稱"] = "重複財產"
+        response = self.client.post("/admin/assets/new", data=duplicate, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("財產唯一鍵已存在", response.get_data(as_text=True))
+        self.assertEqual(len(lab_app.load_assets()), 1)
+
+        different_subnumber = dict(original)
+        different_subnumber["財產分號"] = "0046382"
+        different_subnumber["財產名稱"] = "不同分號"
+        response = self.client.post(
+            "/admin/assets/new",
+            data=different_subnumber,
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        assets = lab_app.load_assets()
+        self.assertEqual(len(assets), 2)
+        second_id = next(asset["id"] for asset in assets if asset["財產分號"] == "0046382")
+
+        response = self.client.post(
+            f"/admin/assets/{second_id}/edit",
+            data=original,
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("財產唯一鍵已存在", response.get_data(as_text=True))
+        second = next(asset for asset in lab_app.load_assets() if asset["id"] == second_id)
+        self.assertEqual(second["財產分號"], "0046382")
+
+        duplicate_batch = [
+            {**original, "財產編號": "BATCH-001", "財產分號": "01"},
+            {**original, "財產編號": "BATCH-001", "財產分號": "01"},
+        ]
+        response = self.client.post(
+            "/admin/assets/new",
+            data={
+                "mode": "json",
+                "json_file": (
+                    BytesIO(json.dumps(duplicate_batch, ensure_ascii=False).encode("utf-8")),
+                    "duplicates.json",
+                ),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("JSON 新增資料包含重複的唯一鍵", response.get_data(as_text=True))
+        self.assertEqual(len(lab_app.load_assets()), 2)
+
+    def test_export_reimport_upserts_and_restores_asset_state(self):
+        self.login()
+        duplicate_import = self.sample_asset()
+        duplicate_payload = [duplicate_import, dict(duplicate_import)]
+        response = self.client.post(
+            "/admin/import",
+            data={
+                "file": (
+                    BytesIO(json.dumps(duplicate_payload, ensure_ascii=False).encode("utf-8")),
+                    "duplicate-import.json",
+                )
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("匯入資料包含重複的唯一鍵", response.get_data(as_text=True))
+        self.assertEqual(lab_app.load_assets(), [])
+
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        asset[lab_app.STATUS_FIELD] = "報廢"
+        asset["建立日期"] = "2020-01-02 03:04:05"
+        lab_app.save_assets([asset])
+        export_response = self.client.get("/admin/export.zip")
+        self.assertEqual(export_response.status_code, 200)
+        exported_zip = export_response.get_data()
+
+        lab_app.save_assets([])
+        response = self.client.post(
+            "/admin/import",
+            data={"file": (BytesIO(exported_zip), "restore.zip")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        restored = lab_app.load_assets()
+        self.assertEqual(len(restored), 1)
+        self.assertEqual(restored[0][lab_app.STATUS_FIELD], "報廢")
+        self.assertEqual(restored[0]["建立日期"], "2020-01-02 03:04:05")
+        restored_id = restored[0]["id"]
+
+        response = self.client.post(
+            "/admin/import",
+            data={"file": (BytesIO(exported_zip), "restore-again.zip")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        restored = lab_app.load_assets()
+        self.assertEqual(len(restored), 1)
+        self.assertEqual(restored[0]["id"], restored_id)
+        self.assertEqual(restored[0][lab_app.STATUS_FIELD], "報廢")
+
+        restored[0]["photos"] = [{"filename": "kept.jpg", "path": "photos/kept.jpg"}]
+        lab_app.save_assets(restored)
+        update = self.sample_asset()
+        update["財產名稱"] = "匯入更新名稱"
+        update[lab_app.STATUS_FIELD] = "建議報廢"
+        response = self.client.post(
+            "/admin/import",
+            data={
+                "file": (
+                    BytesIO(json.dumps(update, ensure_ascii=False).encode("utf-8")),
+                    "update.json",
+                )
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        updated = lab_app.load_assets()
+        self.assertEqual(len(updated), 1)
+        self.assertEqual(updated[0]["id"], restored_id)
+        self.assertEqual(updated[0]["財產名稱"], "匯入更新名稱")
+        self.assertEqual(updated[0][lab_app.STATUS_FIELD], "建議報廢")
+        self.assertEqual(updated[0]["photos"], [{"filename": "kept.jpg", "path": "photos/kept.jpg"}])
+
     def test_admin_can_import_user_upload_json_without_system_fields(self):
         self.login()
         payload = json.dumps(self.sample_asset(), ensure_ascii=False).encode("utf-8")

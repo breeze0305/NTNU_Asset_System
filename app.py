@@ -123,6 +123,7 @@ ASSET_FIELDS = [
     "存置地點",
     "備註",
 ]
+ASSET_UNIQUE_FIELDS = ("財產編號", "財產分號")
 
 INDEX_FIELD = "index"
 
@@ -726,6 +727,46 @@ def asset_display_name(asset: dict) -> str:
     return asset.get("財產名稱") or asset.get("財產編號") or asset.get("id", "財產")
 
 
+def asset_unique_key(asset: dict) -> tuple[str, str]:
+    return (
+        str(asset.get(ASSET_UNIQUE_FIELDS[0], "") or "").strip(),
+        str(asset.get(ASSET_UNIQUE_FIELDS[1], "") or "").strip(),
+    )
+
+
+def asset_unique_key_text(key: tuple[str, str]) -> str:
+    return f"財產編號「{key[0]}」、財產分號「{key[1]}」"
+
+
+def ensure_distinct_asset_keys(assets: list[dict], source_label: str) -> None:
+    seen = set()
+    for asset in assets:
+        key = asset_unique_key(asset)
+        if key in seen:
+            raise ValueError(f"{source_label}包含重複的唯一鍵：{asset_unique_key_text(key)}。")
+        seen.add(key)
+
+
+def find_asset_key_conflict(
+    assets: list[dict],
+    candidate: dict,
+    *,
+    exclude_id: str | None = None,
+) -> dict | None:
+    candidate_key = asset_unique_key(candidate)
+    for asset in assets:
+        if exclude_id and asset.get("id") == exclude_id:
+            continue
+        if asset_unique_key(asset) == candidate_key:
+            return asset
+    return None
+
+
+def assets_by_unique_key(assets: list[dict]) -> dict[tuple[str, str], dict]:
+    ensure_distinct_asset_keys(assets, "現有財產資料")
+    return {asset_unique_key(asset): asset for asset in assets}
+
+
 def changed_asset_fields(before: dict, after: dict) -> list[str]:
     changed = []
     for field in ASSET_FIELDS:
@@ -843,13 +884,29 @@ def find_asset(asset_id: str) -> dict | None:
     return next((asset for asset in load_assets() if asset.get("id") == asset_id), None)
 
 
-def normalize_asset(raw: dict, *, existing: dict | None = None, uploader: str = "admin") -> dict:
+def normalize_asset(
+    raw: dict,
+    *,
+    existing: dict | None = None,
+    uploader: str = "admin",
+    restore_system_fields: bool = False,
+) -> dict:
     if not isinstance(raw, dict):
         raw = {}
 
-    created_at = existing.get("建立日期") if existing else now_text()
-    created_by = existing.get("上傳者") if existing else uploader
+    if existing:
+        created_at = existing.get("建立日期")
+        created_by = existing.get("上傳者")
+    elif restore_system_fields:
+        created_at = str(raw.get("建立日期", "") or "").strip()
+        created_by = str(raw.get("上傳者", "") or "").strip()
+    else:
+        created_at = now_text()
+        created_by = uploader
     photos = existing.get("photos", []) if existing else []
+    status = existing.get(STATUS_FIELD, STATUS_DEFAULT) if existing else STATUS_DEFAULT
+    if restore_system_fields and raw.get(STATUS_FIELD) in STATUS_OPTIONS:
+        status = raw[STATUS_FIELD]
 
     asset = {
         INDEX_FIELD: existing.get(INDEX_FIELD, "") if existing else "",
@@ -858,7 +915,7 @@ def normalize_asset(raw: dict, *, existing: dict | None = None, uploader: str = 
         "上傳者": created_by or uploader,
         "修改日期": now_text(),
         "修改者": uploader,
-        STATUS_FIELD: existing.get(STATUS_FIELD, STATUS_DEFAULT) if existing else STATUS_DEFAULT,
+        STATUS_FIELD: status,
         "photos": photos if isinstance(photos, list) else [],
     }
     for field in ASSET_FIELDS:
@@ -866,6 +923,37 @@ def normalize_asset(raw: dict, *, existing: dict | None = None, uploader: str = 
         text = "" if value is None else str(value).strip()
         asset[field] = text or asset_field_default(field)
     return asset
+
+
+def prepare_asset_import(
+    raw_assets: list[dict],
+    assets: list[dict],
+    uploader: str,
+) -> list[tuple[dict, dict, dict | None]]:
+    ensure_distinct_asset_keys(raw_assets, "匯入資料")
+    existing_by_key = assets_by_unique_key(assets)
+    prepared = []
+    for raw in raw_assets:
+        existing = existing_by_key.get(asset_unique_key(raw))
+        imported = normalize_asset(
+            raw,
+            existing=existing,
+            uploader=uploader,
+            restore_system_fields=True,
+        )
+        prepared.append((raw, imported, existing))
+    return prepared
+
+
+def apply_prepared_asset_import(
+    assets: list[dict],
+    prepared: list[tuple[dict, dict, dict | None]],
+) -> None:
+    for _raw, imported, existing in prepared:
+        if existing is None:
+            assets.append(imported)
+        else:
+            assets[assets.index(existing)] = imported
 
 
 def asset_from_form(existing: dict | None = None) -> dict:
@@ -1356,8 +1444,12 @@ def asset_new():
             return asset_new_from_json()
 
         asset = asset_from_form()
-        uploaded_photos = save_uploaded_photos(asset, request.files.getlist("photos"))
         assets = load_assets()
+        conflict = find_asset_key_conflict(assets, asset)
+        if conflict:
+            flash(f"財產唯一鍵已存在：{asset_unique_key_text(asset_unique_key(asset))}。", "error")
+            return redirect(url_for("asset_new"))
+        uploaded_photos = save_uploaded_photos(asset, request.files.getlist("photos"))
         assets.append(asset)
         save_assets(assets)
         log_activity(
@@ -1396,6 +1488,17 @@ def asset_new_from_json():
         new_assets.append(asset)
 
     assets = load_assets()
+    try:
+        ensure_distinct_asset_keys(new_assets, "JSON 新增資料")
+        for asset in new_assets:
+            conflict = find_asset_key_conflict(assets, asset)
+            if conflict:
+                raise ValueError(
+                    f"財產唯一鍵已存在：{asset_unique_key_text(asset_unique_key(asset))}。"
+                )
+    except ValueError as error:
+        flash(str(error), "error")
+        return redirect(url_for("asset_new"))
     assets.extend(new_assets)
     save_assets(assets)
     log_activity(
@@ -1421,6 +1524,10 @@ def asset_edit(asset_id: str):
     if request.method == "POST":
         before = dict(asset)
         updated = asset_from_form(existing=asset)
+        conflict = find_asset_key_conflict(assets, updated, exclude_id=asset_id)
+        if conflict:
+            flash(f"財產唯一鍵已存在：{asset_unique_key_text(asset_unique_key(updated))}。", "error")
+            return redirect(url_for("asset_edit", asset_id=asset_id))
         uploaded_photos = save_uploaded_photos(updated, request.files.getlist("photos"))
         changed_fields = changed_asset_fields(before, updated)
         index = assets.index(asset)
@@ -1654,8 +1761,8 @@ def import_json_file(upload) -> int:
     raw_assets = payload_to_asset_items(payload)
     username = session.get("username", "admin")
     assets = load_assets()
-    for raw in raw_assets:
-        assets.append(normalize_asset(raw, uploader=username))
+    prepared = prepare_asset_import(raw_assets, assets, username)
+    apply_prepared_asset_import(assets, prepared)
     save_assets(assets)
     return len(raw_assets)
 
@@ -1663,7 +1770,6 @@ def import_json_file(upload) -> int:
 def import_zip_file(upload) -> int:
     username = session.get("username", "admin")
     assets = load_assets()
-    count = 0
     with tempfile.TemporaryDirectory() as tmpdir:
         archive_path = Path(tmpdir) / "upload.zip"
         upload.save(archive_path)
@@ -1680,17 +1786,31 @@ def import_zip_file(upload) -> int:
             payload = read_json(json_path, [])
 
         raw_assets = payload_to_asset_items(payload)
-        for raw in raw_assets:
-            imported = normalize_asset(raw, uploader=username)
-            existing_photos = raw.get("photos", []) if isinstance(raw, dict) else []
+        prepared = prepare_asset_import(raw_assets, assets, username)
+        for raw, _imported, _existing in prepared:
+            source_photos = raw.get("photos") if isinstance(raw, dict) else None
+            if not isinstance(source_photos, list):
+                continue
+            for photo_info in source_photos:
+                rel = photo_info.get("path", "") if isinstance(photo_info, dict) else str(photo_info)
+                resolve_zip_member_path(extracted, rel)
+
+        for raw, imported, _existing in prepared:
+            source_photos = raw.get("photos") if isinstance(raw, dict) else None
+            if not isinstance(source_photos, list):
+                continue
             imported["photos"] = []
             asset_photo_dir = org_photos_dir(current_org_slug() or DEFAULT_ORG_SLUG) / imported["id"]
             asset_photo_dir.mkdir(parents=True, exist_ok=True)
-            for photo_info in existing_photos if isinstance(existing_photos, list) else []:
+            used_names = set()
+            for photo_info in source_photos:
                 rel = photo_info.get("path", "") if isinstance(photo_info, dict) else str(photo_info)
                 source = resolve_zip_member_path(extracted, rel)
                 if source.exists() and source.is_file():
                     safe_name = secure_filename(source.name) or f"photo-{uuid4().hex}"
+                    while safe_name in used_names:
+                        safe_name = f"{Path(safe_name).stem}-{uuid4().hex[:8]}{Path(safe_name).suffix}"
+                    used_names.add(safe_name)
                     target = asset_photo_dir / safe_name
                     shutil.copy2(source, target)
                     imported["photos"].append(
@@ -1701,10 +1821,9 @@ def import_zip_file(upload) -> int:
                             "uploaded_by": username,
                         }
                     )
-            assets.append(imported)
-            count += 1
+        apply_prepared_asset_import(assets, prepared)
     save_assets(assets)
-    return count
+    return len(raw_assets)
 
 
 def organization_managers(org_slug: str) -> list[dict]:
