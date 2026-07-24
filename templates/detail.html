@@ -72,7 +72,7 @@
     <form class="photo-upload-form" action="{{ url_for('photo_upload', asset_id=asset.id) }}" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="file-field photo-drop-field compact-photo-drop" id="detail-photo-drop-field">
-        <input class="photo-drop-input" id="detail-photo-input" type="file" name="photos" accept="image/*" multiple required>
+        <input class="photo-drop-input" id="detail-photo-input" type="file" name="photos" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif" multiple required>
         <span class="upload-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" role="img" focusable="false">
             <path d="M12 16V7" />
@@ -83,8 +83,8 @@
         <strong>上傳照片</strong>
         <span class="drop-main-text">拖曳照片到這裡，或點擊選擇檔案</span>
         <span class="drop-support-text">
-          <span>jpg / jpeg / png / webp</span>
-          <span>可一次上傳多張圖片</span>
+          <span>JPG / PNG（WebP / HEIC / HEIF〔HEVC〕自動轉 JPG）</span>
+          <span>單檔最大 16MB；可一次上傳多張</span>
         </span>
         <span class="selected-file-text" id="detail-selected-file-text">尚未選擇任何檔案</span>
       </label>

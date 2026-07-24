@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import threading
 import time
+import warnings
 import zipfile
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -31,12 +32,16 @@ from flask import (
     url_for,
 )
 from flask_wtf.csrf import CSRFProtect
+from PIL import Image, ImageOps, UnidentifiedImageError
+import pillow_heif
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
+pillow_heif.register_heif_opener(thumbnails=False)
+
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "dev-change-me"
-app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 csrf = CSRFProtect(app)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -178,7 +183,13 @@ SELECT_FILTER_FIELDS = {
     STATUS_FIELD,
 }
 SYSTEM_FIELDS = [INDEX_FIELD, "id", "建立日期", "上傳者", "修改日期", "修改者", "photos"]
-ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
+MAX_PHOTO_SIZE = 16 * 1024 * 1024
+MAX_PHOTO_PIXELS = 50_000_000
+MAX_ZIP_ENTRIES = 1024
+MAX_ZIP_ENTRY_SIZE = 32 * 1024 * 1024
+MAX_ZIP_UNCOMPRESSED_SIZE = 64 * 1024 * 1024
+PHOTO_PRESERVED_FORMATS = {"JPEG", "PNG"}
+PHOTO_CONVERTED_FORMATS = {"WEBP", "HEIF"}
 ROLE_OPTIONS = [
     ("viewer", "Viewer"),
     ("uploader", "Uploader"),
@@ -974,40 +985,131 @@ def payload_to_asset_items(payload, *, require_non_empty: bool = True) -> list[d
     raise ValueError("JSON 必須是單筆物件或多筆物件陣列。")
 
 
-def allowed_photo(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_PHOTO_EXTENSIONS
+class PhotoValidationError(ValueError):
+    pass
+
+
+def normalize_photo_stream(source, filename: str) -> tuple[bytes, str]:
+    data = source.read(MAX_PHOTO_SIZE + 1)
+    if len(data) > MAX_PHOTO_SIZE:
+        raise PhotoValidationError(f"{filename} 超過單檔 16MB 限制。")
+    if not data:
+        raise PhotoValidationError(f"{filename} 是空檔案。")
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(data)) as opened:
+                source_format = str(opened.format or "").upper()
+                if source_format not in PHOTO_PRESERVED_FORMATS | PHOTO_CONVERTED_FORMATS:
+                    raise PhotoValidationError(
+                        f"{filename} 的格式不支援；僅接受 JPG、PNG、WebP、HEIC 或 HEIF。"
+                    )
+                if opened.width * opened.height > MAX_PHOTO_PIXELS:
+                    raise PhotoValidationError(
+                        f"{filename} 的像素尺寸過大；上限為 {MAX_PHOTO_PIXELS:,} 像素。"
+                    )
+                opened.load()
+                image = ImageOps.exif_transpose(opened)
+                has_alpha = "A" in image.getbands() or "transparency" in opened.info
+                output = BytesIO()
+                if source_format == "PNG":
+                    image.convert("RGBA" if has_alpha else "RGB").save(
+                        output,
+                        format="PNG",
+                        optimize=True,
+                    )
+                    return output.getvalue(), ".png"
+
+                if has_alpha:
+                    rgba = image.convert("RGBA")
+                    flattened = Image.new("RGB", rgba.size, "white")
+                    flattened.paste(rgba, mask=rgba.getchannel("A"))
+                    image = flattened
+                else:
+                    image = image.convert("RGB")
+                image.save(output, format="JPEG", quality=90, optimize=True)
+                return output.getvalue(), ".jpg"
+    except PhotoValidationError:
+        raise
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,
+        ValueError,
+    ) as error:
+        raise PhotoValidationError(f"{filename} 不是有效的照片檔案。") from error
+
+
+def normalized_photo_name(
+    target_dir: Path,
+    original_filename: str,
+    suffix: str,
+    used_names: set[str] | None = None,
+) -> str:
+    used_names = used_names if used_names is not None else set()
+    stem = secure_filename(Path(original_filename).stem) or f"photo-{uuid4().hex[:8]}"
+    safe_name = f"{stem}{suffix}"
+    while safe_name in used_names or (target_dir / safe_name).exists():
+        safe_name = f"{stem}-{uuid4().hex[:8]}{suffix}"
+    used_names.add(safe_name)
+    return safe_name
+
+
+def write_normalized_photo(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temp_file:
+            temp_path = Path(temp_file.name)
+            temp_file.write(data)
+            temp_file.flush()
+            os.fsync(temp_file.fileno())
+        os.replace(temp_path, target)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def photo_metadata(
+    asset_id: str,
+    original_filename: str,
+    safe_name: str,
+    uploaded_by: str,
+) -> dict:
+    return {
+        "filename": original_filename,
+        "path": f"photos/{asset_id}/{safe_name}",
+        "uploaded_at": now_text(),
+        "uploaded_by": uploaded_by,
+    }
 
 
 def save_uploaded_photos(asset: dict, files) -> list[str]:
     uploaded = []
     asset_dir = org_photos_dir(current_org_slug() or DEFAULT_ORG_SLUG) / asset["id"]
-    asset_dir.mkdir(parents=True, exist_ok=True)
     photos = asset.setdefault("photos", [])
+    uploaded_by = session.get("username", "admin")
 
     for file in files:
         if not file or not file.filename:
             continue
-        if not allowed_photo(file.filename):
-            flash(f"略過不支援的照片格式：{file.filename}", "warning")
+        try:
+            normalized, suffix = normalize_photo_stream(file.stream, file.filename)
+        except PhotoValidationError as error:
+            flash(f"略過照片：{error}", "warning")
             continue
-        safe_name = secure_filename(file.filename)
-        if not safe_name:
-            continue
-        target = asset_dir / safe_name
-        if target.exists():
-            stem = target.stem
-            suffix = target.suffix
-            safe_name = f"{stem}-{uuid4().hex[:8]}{suffix}"
-            target = asset_dir / safe_name
-        file.save(target)
-        photos.append(
-            {
-                "filename": file.filename,
-                "path": f"photos/{asset['id']}/{safe_name}",
-                "uploaded_at": now_text(),
-                "uploaded_by": session.get("username", "admin"),
-            }
-        )
+        safe_name = normalized_photo_name(asset_dir, file.filename, suffix)
+        write_normalized_photo(asset_dir / safe_name, normalized)
+        photos.append(photo_metadata(asset["id"], file.filename, safe_name, uploaded_by))
         uploaded.append(file.filename)
     return uploaded
 
@@ -1377,7 +1479,7 @@ def photo_upload(asset_id: str):
 
     uploaded_photos = save_uploaded_photos(asset, request.files.getlist("photos"))
     if not uploaded_photos:
-        flash("請選擇要上傳的照片。", "warning")
+        flash("沒有可上傳的有效照片。", "warning")
         return redirect(url_for("asset_detail", asset_id=asset_id))
     asset["修改日期"] = now_text()
     asset["修改者"] = session.get("username", "admin")
@@ -1751,9 +1853,30 @@ def resolve_zip_member_path(target_dir: Path, member_path: str) -> Path:
 
 
 def safe_extract_zip(zf: zipfile.ZipFile, target_dir: Path) -> None:
-    for member in zf.infolist():
+    members = zf.infolist()
+    if len(members) > MAX_ZIP_ENTRIES:
+        raise ValueError(f"ZIP 項目數超過 {MAX_ZIP_ENTRIES} 筆限制。")
+
+    total_size = 0
+    member_names: set[str] = set()
+    for member in members:
         resolve_zip_member_path(target_dir, member.filename)
-    zf.extractall(target_dir)
+        if member.filename in member_names:
+            raise ValueError("ZIP 內含重複路徑。")
+        member_names.add(member.filename)
+        if member.is_dir():
+            continue
+        if member.file_size > MAX_ZIP_ENTRY_SIZE:
+            raise ValueError(
+                f"ZIP 單一項目解壓後超過 {MAX_ZIP_ENTRY_SIZE // (1024 * 1024)}MB 限制。"
+            )
+        total_size += member.file_size
+        if total_size > MAX_ZIP_UNCOMPRESSED_SIZE:
+            raise ValueError(
+                "ZIP 解壓後總大小超過 "
+                f"{MAX_ZIP_UNCOMPRESSED_SIZE // (1024 * 1024)}MB 限制。"
+            )
+    zf.extractall(target_dir, members=members)
 
 
 def import_json_file(upload) -> int:
@@ -1787,13 +1910,41 @@ def import_zip_file(upload) -> int:
 
         raw_assets = payload_to_asset_items(payload)
         prepared = prepare_asset_import(raw_assets, assets, username)
-        for raw, _imported, _existing in prepared:
+        staging_root = extracted / ".normalized-photos"
+        staged_photos: dict[str, list[tuple[Path, str, str]]] = {}
+
+        for raw, imported, _existing in prepared:
             source_photos = raw.get("photos") if isinstance(raw, dict) else None
             if not isinstance(source_photos, list):
                 continue
+            staging_dir = staging_root / imported["id"]
+            used_names: set[str] = set()
+            staged_photos[imported["id"]] = []
             for photo_info in source_photos:
                 rel = photo_info.get("path", "") if isinstance(photo_info, dict) else str(photo_info)
-                resolve_zip_member_path(extracted, rel)
+                source = resolve_zip_member_path(extracted, rel)
+                if not source.exists() or not source.is_file():
+                    raise ValueError(
+                        f"ZIP 找不到照片檔案：{rel}。"
+                    )
+                original_filename = (
+                    str(photo_info.get("filename") or source.name)
+                    if isinstance(photo_info, dict)
+                    else source.name
+                )
+                with source.open("rb") as photo_file:
+                    normalized, suffix = normalize_photo_stream(photo_file, original_filename)
+                safe_name = normalized_photo_name(
+                    staging_dir,
+                    original_filename,
+                    suffix,
+                    used_names,
+                )
+                staged_path = staging_dir / safe_name
+                write_normalized_photo(staged_path, normalized)
+                staged_photos[imported["id"]].append(
+                    (staged_path, safe_name, original_filename)
+                )
 
         for raw, imported, _existing in prepared:
             source_photos = raw.get("photos") if isinstance(raw, dict) else None
@@ -1801,26 +1952,16 @@ def import_zip_file(upload) -> int:
                 continue
             imported["photos"] = []
             asset_photo_dir = org_photos_dir(current_org_slug() or DEFAULT_ORG_SLUG) / imported["id"]
-            asset_photo_dir.mkdir(parents=True, exist_ok=True)
-            used_names = set()
-            for photo_info in source_photos:
-                rel = photo_info.get("path", "") if isinstance(photo_info, dict) else str(photo_info)
-                source = resolve_zip_member_path(extracted, rel)
-                if source.exists() and source.is_file():
-                    safe_name = secure_filename(source.name) or f"photo-{uuid4().hex}"
-                    while safe_name in used_names:
-                        safe_name = f"{Path(safe_name).stem}-{uuid4().hex[:8]}{Path(safe_name).suffix}"
-                    used_names.add(safe_name)
-                    target = asset_photo_dir / safe_name
-                    shutil.copy2(source, target)
-                    imported["photos"].append(
-                        {
-                            "filename": photo_info.get("filename", safe_name) if isinstance(photo_info, dict) else safe_name,
-                            "path": f"photos/{imported['id']}/{safe_name}",
-                            "uploaded_at": now_text(),
-                            "uploaded_by": username,
-                        }
+            for staged_path, safe_name, original_filename in staged_photos[imported["id"]]:
+                write_normalized_photo(asset_photo_dir / safe_name, staged_path.read_bytes())
+                imported["photos"].append(
+                    photo_metadata(
+                        imported["id"],
+                        original_filename,
+                        safe_name,
+                        username,
                     )
+                )
         apply_prepared_asset_import(assets, prepared)
     save_assets(assets)
     return len(raw_assets)

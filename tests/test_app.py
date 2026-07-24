@@ -103,6 +103,15 @@ class LabManagementSmokeTest(unittest.TestCase):
             "備註": "可填寫任意補充內容",
         }
 
+    def image_bytes(self, image_format: str, *, mode: str = "RGB") -> bytes:
+        image = lab_app.Image.new(mode, (4, 3), (255, 0, 0, 128) if mode == "RGBA" else "red")
+        output = BytesIO()
+        if image_format == "HEIF":
+            lab_app.pillow_heif.from_pillow(image).save(output)
+        else:
+            image.save(output, format=image_format)
+        return output.getvalue()
+
     def assert_asset_initial_visibility(self, page, asset, expected):
         expected_value = "true" if expected else "false"
         self.assertIn(
@@ -604,7 +613,7 @@ class LabManagementSmokeTest(unittest.TestCase):
 
         response = self.client.post(
             f"/assets/{asset['id']}/photos",
-            data={"photos": (BytesIO(b"fake image"), "uploaded.jpg")},
+            data={"photos": (BytesIO(self.image_bytes("JPEG")), "uploaded.jpg")},
             content_type="multipart/form-data",
             follow_redirects=True,
         )
@@ -623,6 +632,91 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("此功能需要組織 Manager 權限", response.get_data(as_text=True))
         self.assertEqual(len(lab_app.load_assets()[0]["photos"]), 1)
+
+    def test_photo_upload_validates_size_and_normalizes_formats(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
+        self.create_uploader()
+        self.login("uploader", "uploader")
+
+        response = self.client.post(
+            f"/assets/{asset['id']}/photos",
+            data={
+                "photos": [
+                    (BytesIO(self.image_bytes("JPEG")), "camera.jpeg"),
+                    (BytesIO(self.image_bytes("PNG", mode="RGBA")), "transparent.png"),
+                    (BytesIO(self.image_bytes("WEBP")), "browser.webp"),
+                    (BytesIO(self.image_bytes("HEIF")), "phone.heic"),
+                ]
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已上傳 4 張照片", response.get_data(as_text=True))
+
+        photos = lab_app.load_assets()[0]["photos"]
+        self.assertEqual(
+            [Path(photo["path"]).suffix for photo in photos],
+            [".jpg", ".png", ".jpg", ".jpg"],
+        )
+        self.assertEqual(
+            [photo["filename"] for photo in photos],
+            ["camera.jpeg", "transparent.png", "browser.webp", "phone.heic"],
+        )
+        expected_formats = ["JPEG", "PNG", "JPEG", "JPEG"]
+        for photo, expected_format in zip(photos, expected_formats):
+            stored_path = lab_app.org_data_dir() / photo["path"]
+            with lab_app.Image.open(stored_path) as stored:
+                self.assertEqual(stored.format, expected_format)
+                self.assertNotIn("exif", stored.info)
+
+        invalid_uploads = [
+            (b"not an image", "forged.jpg", "不是有效的照片檔案"),
+            (self.image_bytes("GIF"), "animation.gif", "格式不支援"),
+            (b"x" * (lab_app.MAX_PHOTO_SIZE + 1), "oversized.png", "超過單檔 16MB"),
+        ]
+        for data, filename, error_text in invalid_uploads:
+            with self.subTest(filename=filename):
+                response = self.client.post(
+                    f"/assets/{asset['id']}/photos",
+                    data={"photos": (BytesIO(data), filename)},
+                    content_type="multipart/form-data",
+                    follow_redirects=True,
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(error_text, response.get_data(as_text=True))
+                self.assertEqual(len(lab_app.load_assets()[0]["photos"]), 4)
+
+        with patch.object(lab_app, "MAX_PHOTO_PIXELS", 10):
+            response = self.client.post(
+                f"/assets/{asset['id']}/photos",
+                data={"photos": (BytesIO(self.image_bytes("PNG")), "too-many-pixels.png")},
+                content_type="multipart/form-data",
+                follow_redirects=True,
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("像素尺寸過大", response.get_data(as_text=True))
+        self.assertEqual(len(lab_app.load_assets()[0]["photos"]), 4)
+
+    def test_photo_request_size_limit_is_enforced(self):
+        self.assertEqual(lab_app.app.config["MAX_CONTENT_LENGTH"], 32 * 1024 * 1024)
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
+        self.create_uploader()
+        self.login("uploader", "uploader")
+
+        original_limit = lab_app.app.config["MAX_CONTENT_LENGTH"]
+        try:
+            lab_app.app.config["MAX_CONTENT_LENGTH"] = 1024
+            response = self.client.post(
+                f"/assets/{asset['id']}/photos",
+                data={"photos": (BytesIO(b"x" * 2048), "large.jpg")},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(response.status_code, 413)
+        finally:
+            lab_app.app.config["MAX_CONTENT_LENGTH"] = original_limit
 
     def test_viewer_cannot_upload_photos(self):
         asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
@@ -1040,8 +1134,9 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("upload-icon", edit_page)
         self.assertNotIn("file-pick-button", edit_page)
         self.assertIn("拖曳照片到這裡，或點擊選擇檔案", edit_page)
-        self.assertIn("jpg / jpeg / png / webp", edit_page)
-        self.assertIn("單檔最大 10MB", edit_page)
+        self.assertIn("JPG / PNG（WebP / HEIC / HEIF〔HEVC〕自動轉 JPG）", edit_page)
+        self.assertIn("單檔最大 16MB", edit_page)
+        self.assertNotIn('accept="image/*"', edit_page)
 
         response = self.client.get("/admin/export.zip")
         self.assertEqual(response.status_code, 200)
@@ -1407,6 +1502,95 @@ class LabManagementSmokeTest(unittest.TestCase):
                 self.assertIn("ZIP 內含不安全的路徑", response.get_data(as_text=True))
                 self.assertEqual(lab_app.load_assets(), [])
                 self.assertFalse(any(path.is_file() for path in lab_app.org_photos_dir().rglob("*")))
+
+    def test_zip_import_validates_and_normalizes_photo_content(self):
+        self.login()
+        photo_path = "photos/source/archive.webp"
+        raw = self.sample_asset()
+        raw["photos"] = [{"filename": "archive.webp", "path": photo_path}]
+
+        invalid_archive = BytesIO()
+        with zipfile.ZipFile(invalid_archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "assets.json",
+                json.dumps([raw], ensure_ascii=False).encode("utf-8"),
+            )
+            zf.writestr(photo_path, b"not an image")
+        invalid_archive.seek(0)
+        response = self.client.post(
+            "/admin/import",
+            data={"file": (invalid_archive, "invalid-photo.zip")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("不是有效的照片檔案", response.get_data(as_text=True))
+        self.assertEqual(lab_app.load_assets(), [])
+
+        missing_archive = BytesIO()
+        with zipfile.ZipFile(missing_archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "assets.json",
+                json.dumps([raw], ensure_ascii=False).encode("utf-8"),
+            )
+        missing_archive.seek(0)
+        response = self.client.post(
+            "/admin/import",
+            data={"file": (missing_archive, "missing-photo.zip")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("ZIP 找不到照片檔案", response.get_data(as_text=True))
+        self.assertEqual(lab_app.load_assets(), [])
+
+        valid_archive = BytesIO()
+        with zipfile.ZipFile(valid_archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "assets.json",
+                json.dumps([raw], ensure_ascii=False).encode("utf-8"),
+            )
+            zf.writestr(photo_path, self.image_bytes("WEBP"))
+        valid_archive.seek(0)
+        response = self.client.post(
+            "/admin/import",
+            data={"file": (valid_archive, "normalized-photo.zip")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("匯入完成", response.get_data(as_text=True))
+        imported = lab_app.load_assets()[0]
+        self.assertEqual(len(imported["photos"]), 1)
+        self.assertEqual(imported["photos"][0]["filename"], "archive.webp")
+        self.assertTrue(imported["photos"][0]["path"].endswith(".jpg"))
+        stored_path = lab_app.org_data_dir() / imported["photos"][0]["path"]
+        with lab_app.Image.open(stored_path) as stored:
+            self.assertEqual(stored.format, "JPEG")
+
+    def test_zip_import_rejects_excessive_uncompressed_size(self):
+        self.login()
+        raw = self.sample_asset()
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "assets.json",
+                json.dumps([raw], ensure_ascii=False).encode("utf-8"),
+            )
+            zf.writestr("unused-padding.txt", b"x" * 1024)
+        archive.seek(0)
+
+        with patch.object(lab_app, "MAX_ZIP_UNCOMPRESSED_SIZE", 512):
+            response = self.client.post(
+                "/admin/import",
+                data={"file": (archive, "oversized-expanded.zip")},
+                content_type="multipart/form-data",
+                follow_redirects=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("ZIP 解壓後總大小超過", response.get_data(as_text=True))
+        self.assertEqual(lab_app.load_assets(), [])
 
     def test_local_backup_zip_includes_data_and_prunes_old_backups(self):
         lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
