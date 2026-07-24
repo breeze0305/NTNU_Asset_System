@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from functools import wraps
 from io import BytesIO
@@ -18,6 +20,7 @@ from flask import (
     Flask,
     abort,
     flash,
+    g,
     has_request_context,
     redirect,
     render_template,
@@ -53,6 +56,52 @@ APP_DEBUG = False
 DEFAULT_ORG_SLUG = "aiot-lab"
 DEFAULT_ORG_NAME = "aiot-lab"
 GLOBAL_ADMIN_USERNAME = "system-admin"
+_storage_thread_lock = threading.RLock()
+_storage_lock_state = threading.local()
+
+
+def storage_lock_path() -> Path:
+    return DATA_DIR / ".data.lock"
+
+
+@contextmanager
+def storage_transaction():
+    """Serialize one complete JSON read-modify-write transaction."""
+    with _storage_thread_lock:
+        depth = getattr(_storage_lock_state, "depth", 0)
+        if depth == 0:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            lock_file = storage_lock_path().open("a+", encoding="utf-8")
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            except Exception:
+                lock_file.close()
+                raise
+            _storage_lock_state.lock_file = lock_file
+        _storage_lock_state.depth = depth + 1
+        try:
+            yield
+        finally:
+            remaining_depth = _storage_lock_state.depth - 1
+            _storage_lock_state.depth = remaining_depth
+            if remaining_depth == 0:
+                lock_file = _storage_lock_state.lock_file
+                try:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                finally:
+                    lock_file.close()
+                    del _storage_lock_state.lock_file
+                    del _storage_lock_state.depth
+
+
+def storage_locked(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with storage_transaction():
+            return func(*args, **kwargs)
+
+    return wrapper
+
 
 ASSET_FIELDS = [
     "取得日期",
@@ -212,6 +261,7 @@ def global_activity_logs_file() -> Path:
     return DATA_DIR / "global_activity_logs.json"
 
 
+@storage_locked
 def ensure_org_files(org_slug: str) -> None:
     org_data_dir(org_slug).mkdir(parents=True, exist_ok=True)
     org_photos_dir(org_slug).mkdir(parents=True, exist_ok=True)
@@ -222,6 +272,7 @@ def ensure_org_files(org_slug: str) -> None:
         write_json(org_activity_logs_file(org_slug), [])
 
 
+@storage_locked
 def load_organizations() -> list[dict]:
     data = read_json(organizations_file(), [])
     organizations = data if isinstance(data, list) else []
@@ -360,6 +411,7 @@ def migrate_users(users: list[dict]) -> tuple[list[dict], bool]:
     return migrated, changed
 
 
+@storage_locked
 def ensure_storage() -> None:
     DATA_DIR.mkdir(exist_ok=True)
     organizations_root().mkdir(exist_ok=True)
@@ -410,22 +462,38 @@ def parse_datetime(value: str) -> datetime | None:
 
 
 def read_json(path: Path, default):
-    if not path.exists():
-        return default
-    try:
-        with path.open("r", encoding="utf-8") as fh:
-            return json.load(fh)
-    except json.JSONDecodeError:
-        return default
+    with storage_transaction():
+        if not path.exists():
+            return default
+        try:
+            with path.open("r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except json.JSONDecodeError:
+            return default
 
 
 def write_json(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
-    tmp.replace(path)
+    with storage_transaction():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                temp_path = Path(fh.name)
+                json.dump(data, fh, ensure_ascii=False, indent=2)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(temp_path, path)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
 
 
 def backup_filename(created_at: datetime | None = None) -> str:
@@ -458,6 +526,7 @@ def should_create_backup(now: datetime | None = None, org_slug: str | None = Non
     return now - last_backup_at >= timedelta(days=BACKUP_INTERVAL_DAYS)
 
 
+@storage_locked
 def create_data_backup(created_at: datetime | None = None, org_slug: str | None = None) -> Path:
     ensure_storage()
     created_at = created_at or datetime.now()
@@ -545,6 +614,7 @@ def ensure_asset_defaults(asset: dict) -> bool:
     return changed
 
 
+@storage_locked
 def load_assets(org_slug: str | None = None) -> list[dict]:
     ensure_storage()
     org_slug = normalize_org_slug(org_slug or current_org_slug() or DEFAULT_ORG_SLUG)
@@ -605,6 +675,7 @@ def save_activity_logs(logs: list[dict], org_slug: str | None = None) -> None:
     write_json(activity_logs_path_for(org_slug), logs[-MAX_ACTIVITY_LOGS:])
 
 
+@storage_locked
 def log_activity(
     action: str,
     *,
@@ -1043,6 +1114,32 @@ def inject_globals():
         "asset_live_filter_values": asset_live_filter_values,
         "asset_live_search_text": asset_live_search_text,
     }
+
+
+@app.before_request
+def lock_request_storage():
+    if request.endpoint == "static":
+        return
+    transaction = storage_transaction()
+    transaction.__enter__()
+    g._storage_transaction_context = transaction
+
+
+def release_request_storage_lock():
+    transaction = g.pop("_storage_transaction_context", None)
+    if transaction is not None:
+        transaction.__exit__(None, None, None)
+
+
+@app.after_request
+def unlock_request_storage(response):
+    release_request_storage_lock()
+    return response
+
+
+@app.teardown_request
+def cleanup_request_storage_lock(_error):
+    release_request_storage_lock()
 
 
 @app.before_request

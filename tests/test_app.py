@@ -1,5 +1,7 @@
 import json
 import tempfile
+import threading
+import time
 import unittest
 import zipfile
 from io import BytesIO
@@ -1023,6 +1025,44 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["photos"], [])
         self.assertEqual(assets[0]["財產編號"], "3140101-003")
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
+
+    def test_json_transactions_prevent_lost_updates(self):
+        path = lab_app.DATA_DIR / "concurrent.json"
+        lab_app.write_json(path, [])
+        barrier = threading.Barrier(6)
+        errors = []
+
+        def append_value(value):
+            try:
+                barrier.wait(timeout=5)
+                with lab_app.storage_transaction():
+                    values = lab_app.read_json(path, [])
+                    time.sleep(0.01)
+                    values.append(value)
+                    lab_app.write_json(path, values)
+            except BaseException as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(
+                target=append_value,
+                args=(value,),
+                name=f"json-writer-{value}",
+            )
+            for value in range(6)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(lab_app.read_json(path, [])), list(range(6)))
+        self.assertEqual(
+            list(path.parent.glob(f".{path.name}.*.tmp")),
+            [],
+        )
 
     def test_zip_import_rejects_photo_metadata_outside_archive(self):
         self.login()
