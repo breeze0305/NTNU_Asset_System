@@ -1490,14 +1490,19 @@ def import_data():
     return render_template("import.html")
 
 
-def safe_extract_zip(zf: zipfile.ZipFile, target_dir: Path) -> None:
+def resolve_zip_member_path(target_dir: Path, member_path: str) -> Path:
     target_root = target_dir.resolve()
+    resolved_path = (target_dir / str(member_path)).resolve()
+    try:
+        resolved_path.relative_to(target_root)
+    except ValueError as exc:
+        raise ValueError("ZIP 內含不安全的路徑。") from exc
+    return resolved_path
+
+
+def safe_extract_zip(zf: zipfile.ZipFile, target_dir: Path) -> None:
     for member in zf.infolist():
-        member_path = (target_dir / member.filename).resolve()
-        try:
-            member_path.relative_to(target_root)
-        except ValueError as exc:
-            raise ValueError("ZIP 內含不安全的路徑。") from exc
+        resolve_zip_member_path(target_dir, member.filename)
     zf.extractall(target_dir)
 
 
@@ -1540,7 +1545,7 @@ def import_zip_file(upload) -> int:
             asset_photo_dir.mkdir(parents=True, exist_ok=True)
             for photo_info in existing_photos if isinstance(existing_photos, list) else []:
                 rel = photo_info.get("path", "") if isinstance(photo_info, dict) else str(photo_info)
-                source = extracted / rel
+                source = resolve_zip_member_path(extracted, rel)
                 if source.exists() and source.is_file():
                     safe_name = secure_filename(source.name) or f"photo-{uuid4().hex}"
                     target = asset_photo_dir / safe_name

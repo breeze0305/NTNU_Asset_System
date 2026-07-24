@@ -1024,6 +1024,41 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(assets[0]["財產編號"], "3140101-003")
         self.assertEqual(assets[0]["備註"], "可填寫任意補充內容")
 
+    def test_zip_import_rejects_photo_metadata_outside_archive(self):
+        self.login()
+        outside_path = Path(self.tmpdir.name) / "outside-secret.txt"
+        outside_path.write_bytes(b"must not be imported")
+
+        unsafe_paths = (str(outside_path), "../outside-secret.txt")
+        for unsafe_path in unsafe_paths:
+            with self.subTest(unsafe_path=unsafe_path):
+                raw = self.sample_asset()
+                raw["photos"] = [
+                    {
+                        "filename": "leaked-secret.jpg",
+                        "path": unsafe_path,
+                    }
+                ]
+                archive = BytesIO()
+                with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+                    zf.writestr(
+                        "assets.json",
+                        json.dumps([raw], ensure_ascii=False).encode("utf-8"),
+                    )
+                archive.seek(0)
+
+                response = self.client.post(
+                    "/admin/import",
+                    data={"file": (archive, "unsafe.zip")},
+                    content_type="multipart/form-data",
+                    follow_redirects=True,
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("ZIP 內含不安全的路徑", response.get_data(as_text=True))
+                self.assertEqual(lab_app.load_assets(), [])
+                self.assertFalse(any(path.is_file() for path in lab_app.org_photos_dir().rglob("*")))
+
     def test_local_backup_zip_includes_data_and_prunes_old_backups(self):
         lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
         lab_app.write_json(lab_app.org_activity_logs_file(), [{"action": "測試"}])
