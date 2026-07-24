@@ -250,6 +250,48 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("財產清單", response.get_data(as_text=True))
 
+    def test_global_admin_cannot_access_org_assets_or_photos(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        asset["財產名稱"] = "隔離機密財產"
+        asset["photos"] = [
+            {
+                "filename": "secret.jpg",
+                "path": f"photos/{asset['id']}/secret.jpg",
+            }
+        ]
+        lab_app.save_assets([asset])
+        photo_dir = lab_app.org_photos_dir() / asset["id"]
+        photo_dir.mkdir(parents=True, exist_ok=True)
+        (photo_dir / "secret.jpg").write_bytes(b"secret photo bytes")
+
+        self.login("system-admin", "admin")
+        for path in (
+            "/",
+            f"/assets/{asset['id']}",
+            f"/photos/{asset['id']}/secret.jpg",
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn("/admin/organizations", response.headers["Location"])
+                self.assertNotIn("隔離機密財產", response.get_data(as_text=True))
+                self.assertNotEqual(response.get_data(), b"secret photo bytes")
+
+        for path, payload in (
+            ("/activity/search", {"query": "機密", "filters": [], "result_count": 1}),
+            (f"/assets/{asset['id']}/photos", None),
+        ):
+            with self.subTest(path=path):
+                if payload is None:
+                    response = self.client.post(path)
+                else:
+                    response = self.client.post(path, json=payload)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn("/admin/organizations", response.headers["Location"])
+
+        logs = lab_app.read_json(lab_app.global_activity_logs_file(), [])
+        self.assertTrue(any(log.get("action") == "組織財產訪問被拒" for log in logs))
+
     def test_global_admin_can_change_own_password(self):
         self.login("system-admin", "admin")
         response = self.client.post(

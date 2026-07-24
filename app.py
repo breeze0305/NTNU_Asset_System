@@ -324,7 +324,9 @@ def find_organization(slug: str) -> dict | None:
 
 def current_org_slug(default: str | None = DEFAULT_ORG_SLUG) -> str | None:
     user = current_user()
-    if user and user.get("role") != GLOBAL_ADMIN_ROLE:
+    if user:
+        if user.get("role") == GLOBAL_ADMIN_ROLE:
+            return None
         return normalize_org_slug(user.get("organization") or default or DEFAULT_ORG_SLUG)
     return default
 
@@ -618,6 +620,9 @@ def ensure_asset_defaults(asset: dict) -> bool:
 
 @storage_locked
 def load_assets(org_slug: str | None = None) -> list[dict]:
+    user = current_user() if has_request_context() else None
+    if user and user.get("role") == GLOBAL_ADMIN_ROLE:
+        abort(403)
     ensure_storage()
     org_slug = normalize_org_slug(org_slug or current_org_slug() or DEFAULT_ORG_SLUG)
     data = read_json(org_assets_file(org_slug), [])
@@ -775,6 +780,26 @@ def login_required(view):
             log_activity("未登入訪問被拒", detail=f"路徑：{request.path}", username="匿名", role="guest")
             flash("請先登入。", "warning")
             return redirect(url_for("login", next=login_next_url()))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def organization_member_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        user = current_user()
+        if not user:
+            log_activity("未登入訪問被拒", detail=f"路徑：{request.path}", username="匿名", role="guest")
+            flash("請先登入。", "warning")
+            return redirect(url_for("login", next=login_next_url()))
+        if user.get("role") == GLOBAL_ADMIN_ROLE:
+            log_activity(
+                "組織財產訪問被拒",
+                detail=f"全域 Admin 嘗試訪問組織財產路徑：{request.path}",
+            )
+            flash("全域 Admin 不可存取組織財產資料。", "error")
+            return redirect(url_for("organizations"))
         return view(*args, **kwargs)
 
     return wrapped
@@ -1150,10 +1175,8 @@ def launch_background_workers():
 
 
 @app.get("/")
-@login_required
+@organization_member_required
 def index():
-    if is_system_admin():
-        return redirect(url_for("organizations"))
     query = request.args.get("q", "").strip()
     filters = parse_filter_conditions(request.args)
     filter_logic = parse_filter_logic(request.args)
@@ -1174,7 +1197,7 @@ def index():
 
 
 @app.post("/activity/search")
-@login_required
+@organization_member_required
 def activity_search():
     payload = request.get_json(silent=True) or {}
     query = str(payload.get("query", "")).strip()
@@ -1216,7 +1239,7 @@ def activity_search():
 
 
 @app.get("/assets/<asset_id>")
-@login_required
+@organization_member_required
 def asset_detail(asset_id: str):
     asset = find_asset(asset_id)
     if not asset:
@@ -1226,7 +1249,7 @@ def asset_detail(asset_id: str):
 
 
 @app.post("/assets/<asset_id>/photos")
-@login_required
+@organization_member_required
 def photo_upload(asset_id: str):
     assets = load_assets()
     asset = next((item for item in assets if item.get("id") == asset_id), None)
@@ -1552,7 +1575,7 @@ def photo_delete(asset_id: str, photo_index: int):
 
 
 @app.get("/photos/<asset_id>/<filename>")
-@login_required
+@organization_member_required
 def photo(asset_id: str, filename: str):
     asset = find_asset(asset_id)
     if not asset:
