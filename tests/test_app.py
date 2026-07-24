@@ -168,6 +168,99 @@ class LabManagementSmokeTest(unittest.TestCase):
 
 
 
+    def test_login_redirects_only_to_safe_local_urls(self):
+        response = self.client.post(
+            "/login",
+            query_string={"next": "/?q=asset"},
+            data={"username": "admin", "password": "admin"},
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/?q=asset")
+        self.client.post("/logout")
+
+        unsafe_targets = [
+            "//evil.example/path",
+            "https://evil.example/path",
+            "/\\evil.example",
+            "/%5cevil.example",
+            "/%252f%252fevil.example",
+        ]
+        for target in unsafe_targets:
+            with self.subTest(target=target):
+                response = self.client.post(
+                    "/login",
+                    query_string={"next": target},
+                    data={"username": "admin", "password": "admin"},
+                    follow_redirects=False,
+                )
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(response.headers["Location"], "/")
+                self.client.post("/logout")
+
+    def test_login_attempts_lock_account_and_expire(self):
+        self.create_viewer()
+        started_at = datetime(2026, 7, 24, 10, 0, 0)
+
+        with patch.object(lab_app, "login_now", return_value=started_at):
+            for _ in range(lab_app.LOGIN_ATTEMPT_LIMIT):
+                response = self.client.post(
+                    "/login",
+                    data={"username": "viewer", "password": "wrong"},
+                    follow_redirects=False,
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("帳號或密碼錯誤", response.get_data(as_text=True))
+
+            response = self.client.post(
+                "/login",
+                data={"username": "viewer", "password": "viewer"},
+                follow_redirects=False,
+            )
+        self.assertEqual(response.status_code, 200)
+        with self.client.session_transaction() as login_session:
+            self.assertNotIn("username", login_session)
+
+        viewer = next(user for user in lab_app.load_users() if user["username"] == "viewer")
+        self.assertEqual(viewer["failed_login_attempts"], lab_app.LOGIN_ATTEMPT_LIMIT)
+        self.assertEqual(
+            viewer["locked_until"],
+            lab_app.login_timestamp(started_at + lab_app.LOGIN_LOCKOUT_DURATION),
+        )
+
+        after_lockout = started_at + lab_app.LOGIN_LOCKOUT_DURATION + lab_app.timedelta(seconds=1)
+        with patch.object(lab_app, "login_now", return_value=after_lockout):
+            response = self.client.post(
+                "/login",
+                data={"username": "viewer", "password": "viewer"},
+                follow_redirects=False,
+            )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/")
+        viewer = next(user for user in lab_app.load_users() if user["username"] == "viewer")
+        for field in ("failed_login_attempts", "failed_login_started_at", "locked_until"):
+            self.assertNotIn(field, viewer)
+
+    def test_successful_login_clears_failure_counter(self):
+        self.create_viewer()
+        attempted_at = datetime(2026, 7, 24, 11, 0, 0)
+        with patch.object(lab_app, "login_now", return_value=attempted_at):
+            for _ in range(2):
+                self.client.post(
+                    "/login",
+                    data={"username": "viewer", "password": "wrong"},
+                )
+            response = self.client.post(
+                "/login",
+                data={"username": "viewer", "password": "viewer"},
+                follow_redirects=False,
+            )
+
+        self.assertEqual(response.status_code, 302)
+        viewer = next(user for user in lab_app.load_users() if user["username"] == "viewer")
+        for field in ("failed_login_attempts", "failed_login_started_at", "locked_until"):
+            self.assertNotIn(field, viewer)
+
     def test_csrf_protects_form_and_json_posts(self):
         original_setting = lab_app.app.config.get("WTF_CSRF_ENABLED")
         lab_app.app.config["WTF_CSRF_ENABLED"] = True

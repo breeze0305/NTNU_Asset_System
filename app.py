@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta
 from functools import wraps
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from flask import (
@@ -65,6 +66,9 @@ APP_DEBUG = False
 DEFAULT_ORG_SLUG = "aiot-lab"
 DEFAULT_ORG_NAME = "aiot-lab"
 GLOBAL_ADMIN_USERNAME = "system-admin"
+LOGIN_ATTEMPT_LIMIT = 5
+LOGIN_ATTEMPT_WINDOW = timedelta(minutes=15)
+LOGIN_LOCKOUT_DURATION = timedelta(minutes=15)
 _storage_thread_lock = threading.RLock()
 _storage_lock_state = threading.local()
 
@@ -479,6 +483,53 @@ def parse_datetime(value: str) -> datetime | None:
         return None
 
 
+def login_now() -> datetime:
+    return datetime.now()
+
+
+def login_timestamp(value: datetime) -> str:
+    return value.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def clear_login_failure_state(user: dict) -> bool:
+    changed = False
+    for field in ("failed_login_attempts", "failed_login_started_at", "locked_until"):
+        if field in user:
+            user.pop(field, None)
+            changed = True
+    return changed
+
+
+def login_is_locked(user: dict, now: datetime) -> bool:
+    locked_until = parse_datetime(user.get("locked_until", ""))
+    return bool(locked_until and now < locked_until)
+
+
+def record_failed_login(user: dict, now: datetime) -> bool:
+    started_at = parse_datetime(user.get("failed_login_started_at", ""))
+    try:
+        attempts = max(0, int(user.get("failed_login_attempts", 0)))
+    except (TypeError, ValueError):
+        attempts = 0
+    if (
+        started_at is None
+        or now < started_at
+        or now - started_at >= LOGIN_ATTEMPT_WINDOW
+    ):
+        started_at = now
+        attempts = 0
+
+    attempts += 1
+    user["failed_login_attempts"] = attempts
+    user["failed_login_started_at"] = login_timestamp(started_at)
+    user["updated_at"] = login_timestamp(now)
+    if attempts >= LOGIN_ATTEMPT_LIMIT:
+        user["locked_until"] = login_timestamp(now + LOGIN_LOCKOUT_DURATION)
+        return True
+    user.pop("locked_until", None)
+    return False
+
+
 def read_json(path: Path, default):
     with storage_transaction():
         if not path.exists():
@@ -843,6 +894,33 @@ def is_system_admin() -> bool:
 def can_upload_photos() -> bool:
     user = current_user()
     return bool(user and user.get("role") in {"manager", "uploader"})
+
+
+def safe_login_next_url(value: str) -> str | None:
+    candidate = str(value or "").strip()
+    if not candidate:
+        return None
+
+    decoded = candidate
+    for _ in range(3):
+        next_decoded = unquote(decoded)
+        if next_decoded == decoded:
+            break
+        decoded = next_decoded
+
+    if "\\" in decoded or any(ord(character) < 32 for character in decoded):
+        return None
+    if not decoded.startswith("/") or decoded.startswith("//"):
+        return None
+    try:
+        parsed = urlsplit(decoded)
+    except ValueError:
+        return None
+    if parsed.scheme or parsed.netloc:
+        return None
+    if not parsed.path.startswith("/") or parsed.path.startswith("//"):
+        return None
+    return candidate
 
 
 def login_next_url() -> str:
@@ -1527,25 +1605,49 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-        user = next((user for user in load_users() if user.get("username") == username), None)
-        if user and check_password_hash(user.get("password_hash", ""), password):
-            session["username"] = user["username"]
-            log_activity("登入成功", username=user.get("username"), role=user.get("role", "viewer"), detail=f"登入帳號：{username}")
-            flash("已登入。", "success")
-            next_url = request.args.get("next", "")
-            if next_url.startswith("/"):
-                return redirect(next_url)
-            if user.get("role") == GLOBAL_ADMIN_ROLE:
-                return redirect(url_for("organizations"))
-            return redirect(url_for("index"))
+        users = load_users()
+        user = next((item for item in users if item.get("username") == username), None)
+        now = login_now()
+        locked = bool(user and login_is_locked(user, now))
+
+        if user and not locked:
+            state_changed = False
+            if user.get("locked_until"):
+                state_changed = clear_login_failure_state(user)
+            if check_password_hash(user.get("password_hash", ""), password):
+                state_changed = clear_login_failure_state(user) or state_changed
+                if state_changed:
+                    user["updated_at"] = login_timestamp(now)
+                    save_users(users)
+                session["username"] = user["username"]
+                log_activity(
+                    "登入成功",
+                    username=user.get("username"),
+                    role=user.get("role", "viewer"),
+                    detail=f"登入帳號：{username}",
+                )
+                flash("已登入。", "success")
+                next_url = safe_login_next_url(request.args.get("next", ""))
+                if next_url:
+                    return redirect(next_url)
+                if user.get("role") == GLOBAL_ADMIN_ROLE:
+                    return redirect(url_for("organizations"))
+                return redirect(url_for("index"))
+
+            locked = record_failed_login(user, now)
+            save_users(users)
+
+        detail = f"嘗試登入帳號：{username or '空白'}"
+        if locked:
+            detail += "；帳號已暫時鎖定"
         log_activity(
             "登入失敗",
             username=username or "匿名",
             role=user.get("role", "guest") if user else "guest",
             org_slug=(user.get("organization") or DEFAULT_ORG_SLUG) if user and user.get("role") != GLOBAL_ADMIN_ROLE else None,
-            detail=f"嘗試登入帳號：{username or '空白'}",
+            detail=detail,
         )
-        flash("帳號或密碼錯誤。", "error")
+        flash("帳號或密碼錯誤，或帳號暫時鎖定。", "error")
     return render_template("login.html")
 
 

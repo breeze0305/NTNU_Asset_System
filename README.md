@@ -96,6 +96,8 @@ aiot-lab 組織 Manager
 
 若既有系統已經有 `admin` 帳號，會被遷移為 `aiot-lab` 的 `manager`；全域 Admin 會使用 `system-admin/admin`。正式使用前請立刻修改預設密碼，並由全域 Admin 建立需要的組織與第一個 Manager。
 
+同一帳號在 15 分鐘內登入失敗 5 次會鎖定 15 分鐘；登入後導向只接受本站內的絕對路徑。
+
 ## 資料儲存
 
 系統會在 `data/` 目錄保存執行期資料：
