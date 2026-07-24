@@ -1038,6 +1038,21 @@ class LabManagementSmokeTest(unittest.TestCase):
         for action in ["登入失敗", "登入成功", "瀏覽財產清單", "查看財產", "即時搜尋財產清單", "管理功能訪問被拒"]:
             self.assertIn(action, actions)
 
+    def test_activity_log_retention_keeps_latest_entries(self):
+        self.assertEqual(lab_app.MAX_ACTIVITY_LOGS, 5000)
+        logs = [
+            {"action": f"事件 {index}", "sequence": index}
+            for index in range(5)
+        ]
+
+        with patch.object(lab_app, "MAX_ACTIVITY_LOGS", 3):
+            lab_app.save_activity_logs(logs, org_slug=lab_app.DEFAULT_ORG_SLUG)
+
+        retained = lab_app.load_activity_logs(org_slug=lab_app.DEFAULT_ORG_SLUG)
+        self.assertEqual(
+            [entry["sequence"] for entry in retained],
+            [2, 3, 4],
+        )
 
     def test_text_filter_equality_matches_frontend_case_rules(self):
         raw = self.sample_asset()
