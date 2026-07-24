@@ -126,6 +126,15 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn(f'{json.dumps("取得日期")}: "date"', page)
         self.assertIn(f'{json.dumps("金額")}: "number"', page)
         self.assertIn(f'{json.dumps("保管人")}: "select"', page)
+        self.assertIn(f'{json.dumps("select")}: {json.dumps(["equals"])}', page)
+        self.assertIn("if (kind === 'select') return String(fieldValue || '') === String(expectedValue || '');", page)
+        self.assertIn(
+            f'{json.dumps("text")}: {json.dumps(["contains", "equals", "gt", "gte", "lt", "lte"])}',
+            page,
+        )
+        operator_markup = page.split('<select name="filter_op">', 1)[1].split("</select>", 1)[0]
+        self.assertIn('<option value="equals" selected>等於</option>', operator_markup)
+        self.assertNotIn('value="contains"', operator_markup)
         self.assertIn("filter-value-control", page)
 
 
@@ -556,9 +565,9 @@ class LabManagementSmokeTest(unittest.TestCase):
             "/",
             query_string=[
                 ("q", "個人"),
-                ("filter_field", "存置地點"),
+                ("filter_field", "財產名稱"),
                 ("filter_op", "contains"),
-                ("filter_value", "TB511"),
+                ("filter_value", "個人"),
             ],
         )
         self.assertEqual(response.status_code, 200)
@@ -587,7 +596,7 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("登入成功", page)
         self.assertIn("瀏覽財產清單", page)
         self.assertIn("搜尋：個人", page)
-        self.assertIn("篩選：存置地點 包含 TB511", page)
+        self.assertIn("篩選：財產名稱 包含 個人", page)
         self.assertIn("查看財產", page)
         self.assertIn("即時搜尋財產清單", page)
         self.assertIn("搜尋：ASUS", page)
@@ -719,6 +728,67 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn(
             f'{json.dumps("型式")}: {json.dumps(["Model-A", "Model-B"])}',
             page,
+        )
+
+    def test_select_filters_use_exact_match_only(self):
+        self.login()
+        exact_raw = self.sample_asset()
+        exact_raw["財產編號"] = "STATUS-EXACT"
+        exact_asset = lab_app.normalize_asset(exact_raw, uploader="admin")
+        exact_asset[lab_app.STATUS_FIELD] = "報廢"
+        suggested_raw = self.sample_asset()
+        suggested_raw["財產編號"] = "STATUS-SUGGESTED"
+        suggested_asset = lab_app.normalize_asset(suggested_raw, uploader="admin")
+        suggested_asset[lab_app.STATUS_FIELD] = "建議報廢"
+        lab_app.save_assets([exact_asset, suggested_asset])
+
+        for field in lab_app.SELECT_FILTER_FIELDS:
+            condition = lab_app.normalize_filter_condition(field, "contains", "測試值")
+            self.assertEqual(condition["op"], "equals")
+        self.assertEqual(
+            lab_app.normalize_filter_condition("財產名稱", "contains", "個人")["op"],
+            "contains",
+        )
+        self.assertIsNone(lab_app.normalize_filter_condition("金額", "contains", "37"))
+        self.assertIsNone(lab_app.normalize_filter_condition("取得日期", "contains", "113"))
+        self.assertFalse(
+            lab_app.asset_matches_condition(
+                suggested_asset,
+                {"field": lab_app.STATUS_FIELD, "op": "contains", "value": "報廢"},
+            )
+        )
+
+        response = self.client.get(
+            "/",
+            query_string=[
+                ("filter_field", lab_app.STATUS_FIELD),
+                ("filter_op", "contains"),
+                ("filter_value", "報廢"),
+            ],
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("STATUS-EXACT", page)
+        self.assertNotIn("STATUS-SUGGESTED", page)
+        operator_markup = page.split('<select name="filter_op">', 1)[1].split("</select>", 1)[0]
+        self.assertIn('<option value="equals" selected>等於</option>', operator_markup)
+        self.assertNotIn('value="contains"', operator_markup)
+        self.assertEqual(
+            lab_app.load_activity_logs()[-1]["metadata"]["filters"],
+            [{"field": lab_app.STATUS_FIELD, "op": "equals", "value": "報廢"}],
+        )
+
+        response = self.client.post(
+            "/activity/search",
+            json={
+                "filters": [{"field": lab_app.STATUS_FIELD, "operator": "contains", "value": "報廢"}],
+                "result_count": 1,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            lab_app.load_activity_logs()[-1]["metadata"]["filters"],
+            [{"field": lab_app.STATUS_FIELD, "op": "equals", "value": "報廢"}],
         )
 
     def test_status_is_manual_only_and_can_be_scrapped(self):

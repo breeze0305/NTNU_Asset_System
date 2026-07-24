@@ -105,6 +105,13 @@ FILTER_OPERATORS = [
     ("lt", "小於"),
     ("lte", "小於等於"),
 ]
+FILTER_OPERATOR_LABELS = dict(FILTER_OPERATORS)
+FILTER_OPERATORS_BY_KIND = {
+    "date": ("equals", "gte", "lte", "gt", "lt"),
+    "number": ("equals", "gt", "gte", "lt", "lte"),
+    "select": ("equals",),
+    "text": ("contains", "equals", "gt", "gte", "lt", "lte"),
+}
 FILTER_LOGIC_OPTIONS = [("and", "AND"), ("or", "OR")]
 DATE_FILTER_FIELDS = {"取得日期"}
 NUMBER_FILTER_FIELDS = {INDEX_FIELD, "數量", "金額", "使用年限"}
@@ -848,16 +855,42 @@ def parse_asset_date(value: str) -> date | None:
         return None
 
 
+def filter_field_kind(field: str) -> str:
+    if field in DATE_FILTER_FIELDS:
+        return "date"
+    if field in NUMBER_FILTER_FIELDS:
+        return "number"
+    if field in SELECT_FILTER_FIELDS:
+        return "select"
+    return "text"
+
+
+def allowed_filter_operators(field: str) -> tuple[str, ...]:
+    return FILTER_OPERATORS_BY_KIND[filter_field_kind(field)]
+
+
+def normalize_filter_condition(field: object, operator: object, value: object) -> dict | None:
+    field = str(field)
+    operator = str(operator)
+    value = str(value).strip()
+    if field not in FILTER_FIELDS or not value:
+        return None
+    if field in SELECT_FILTER_FIELDS:
+        operator = "equals"
+    if operator not in allowed_filter_operators(field):
+        return None
+    return {"field": field, "op": operator, "value": value}
+
+
 def parse_filter_conditions(args) -> list[dict]:
     fields = args.getlist("filter_field")
     operators = args.getlist("filter_op")
     values = args.getlist("filter_value")
     conditions = []
     for field, operator, value in zip(fields, operators, values):
-        value = value.strip()
-        if field not in FILTER_FIELDS or operator not in {item[0] for item in FILTER_OPERATORS} or not value:
-            continue
-        conditions.append({"field": field, "op": operator, "value": value})
+        condition = normalize_filter_condition(field, operator, value)
+        if condition:
+            conditions.append(condition)
     return conditions
 
 
@@ -867,12 +900,19 @@ def parse_filter_logic(args) -> str:
 
 
 def asset_matches_condition(asset: dict, condition: dict) -> bool:
+    condition = normalize_filter_condition(
+        condition.get("field", ""),
+        condition.get("op", ""),
+        condition.get("value", ""),
+    )
+    if condition is None:
+        return False
     field = condition["field"]
     operator = condition["op"]
     expected = condition["value"]
     actual = str(asset.get(field, ""))
 
-    if field in DATE_FILTER_FIELDS and operator != "contains":
+    if field in DATE_FILTER_FIELDS:
         actual_date = parse_asset_date(actual)
         expected_date = parse_asset_date(expected)
         if actual_date is None or expected_date is None:
@@ -889,7 +929,7 @@ def asset_matches_condition(asset: dict, condition: dict) -> bool:
             return actual_date <= expected_date
         return False
 
-    if field in NUMBER_FILTER_FIELDS and operator != "contains":
+    if field in NUMBER_FILTER_FIELDS:
         actual_number = parse_number(actual)
         expected_number = parse_number(expected)
         if actual_number is None or expected_number is None:
@@ -905,6 +945,9 @@ def asset_matches_condition(asset: dict, condition: dict) -> bool:
         if operator == "lte":
             return actual_number <= expected_number
         return False
+
+    if field in SELECT_FILTER_FIELDS:
+        return actual == expected
 
     if operator == "contains":
         return expected.lower() in actual.lower()
@@ -944,22 +987,12 @@ def visible_assets(query: str, filters: list[dict], filter_logic: str = "and") -
 def filter_rows(filters: list[dict], minimum_rows: int = 1) -> list[dict]:
     rows = [dict(item) for item in filters]
     while len(rows) < minimum_rows:
-        rows.append({"field": "存置地點", "op": "contains", "value": ""})
+        rows.append({"field": "存置地點", "op": "equals", "value": ""})
     return rows
 
 
 def filter_field_kinds() -> dict[str, str]:
-    kinds = {}
-    for field in FILTER_FIELDS:
-        if field in DATE_FILTER_FIELDS:
-            kinds[field] = "date"
-        elif field in NUMBER_FILTER_FIELDS:
-            kinds[field] = "number"
-        elif field in SELECT_FILTER_FIELDS:
-            kinds[field] = "select"
-        else:
-            kinds[field] = "text"
-    return kinds
+    return {field: filter_field_kind(field) for field in FILTER_FIELDS}
 
 
 def filter_value_options() -> dict[str, list[str]]:
@@ -1008,7 +1041,8 @@ def inject_globals():
         "field_labels": FIELD_LABELS,
         "asset_preview_urls": asset_preview_urls,
         "filter_operators": FILTER_OPERATORS,
-        "filter_operator_labels": dict(FILTER_OPERATORS),
+        "filter_operator_labels": FILTER_OPERATOR_LABELS,
+        "filter_operators_by_kind": FILTER_OPERATORS_BY_KIND,
         "filter_logic_options": FILTER_LOGIC_OPTIONS,
         "filter_field_kinds": filter_field_kinds(),
         "filter_value_options": {} if system_admin else filter_value_options(),
@@ -1067,11 +1101,13 @@ def activity_search():
         for item in raw_filters:
             if not isinstance(item, dict):
                 continue
-            field = item.get("field", "")
-            operator = item.get("operator", "contains")
-            value = str(item.get("value", "")).strip()
-            if field in FILTER_FIELDS and operator in {op for op, _label in FILTER_OPERATORS} and value:
-                filters.append({"field": field, "op": operator, "value": value})
+            condition = normalize_filter_condition(
+                item.get("field", ""),
+                item.get("operator", "contains"),
+                item.get("value", ""),
+            )
+            if condition:
+                filters.append(condition)
     result_count = payload.get("result_count", 0)
     try:
         result_count = int(result_count)

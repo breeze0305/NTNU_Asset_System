@@ -43,8 +43,10 @@
         <label>
           <span>條件</span>
           <select name="filter_op">
-            {% for value, label in filter_operators %}
-              <option value="{{ value }}" {% if row.op == value %}selected{% endif %}>{{ label }}</option>
+            {% set row_kind = filter_field_kinds.get(row.field, "text") %}
+            {% set row_operators = filter_operators_by_kind.get(row_kind, filter_operators_by_kind["text"]) %}
+            {% for value in row_operators %}
+              <option value="{{ value }}" {% if row.op == value %}selected{% endif %}>{{ filter_operator_labels[value] }}</option>
             {% endfor %}
           </select>
         </label>
@@ -78,12 +80,7 @@
     const fieldKinds = {{ filter_field_kinds|tojson }};
     const valueOptions = {{ filter_value_options|tojson }};
     const operatorLabels = {{ filter_operator_labels|tojson }};
-    const operatorsByKind = {
-      date: ['equals', 'gte', 'lte', 'gt', 'lt'],
-      number: ['equals', 'gt', 'gte', 'lt', 'lte'],
-      select: ['equals', 'contains'],
-      text: ['contains', 'equals', 'gt', 'gte', 'lt', 'lte'],
-    };
+    const operatorsByKind = {{ filter_operators_by_kind|tojson }};
     let activityLogTimer = null;
     let lastVisibleCount = rows.length;
 
@@ -117,6 +114,7 @@
       const actualText = normalizeText(fieldValue);
       const expectedText = normalizeText(expectedValue);
       if (!expectedText) return true;
+      if (kind === 'select') return String(fieldValue || '') === String(expectedValue || '');
       if (kind === 'date' && operator !== 'contains') {
         const actualDate = parseDateValue(fieldValue);
         const expectedDate = parseDateValue(expectedValue);
