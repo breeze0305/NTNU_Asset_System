@@ -102,6 +102,13 @@ class LabManagementSmokeTest(unittest.TestCase):
             "備註": "可填寫任意補充內容",
         }
 
+    def assert_asset_initial_visibility(self, page, asset, expected):
+        expected_value = "true" if expected else "false"
+        self.assertIn(
+            f'data-asset-id="{asset["id"]}" data-initially-visible="{expected_value}"',
+            page,
+        )
+
     def test_homepage_requires_login_and_admin_can_login(self):
         self.assertFalse(lab_app.APP_DEBUG)
         self.assertEqual(lab_app.APP_HOST, "0.0.0.0")
@@ -121,7 +128,8 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn('id="add-filter"', page)
         self.assertIn("data-live-filter-form", page)
         self.assertIn("applyLiveFilters", page)
-        self.assertIn("event.preventDefault()", page)
+        self.assertNotIn("event.preventDefault()", page)
+        self.assertIn('method="get" action="/"', page)
         self.assertIn("/activity/search", page)
         self.assertIn('name="filter_logic"', page)
         self.assertIn('<option value="and" selected>AND</option>', page)
@@ -711,13 +719,12 @@ class LabManagementSmokeTest(unittest.TestCase):
         third["財產編號"] = "OTHER-PLACE"
         third["金額"] = "3000"
         third["存置地點"] = "other-lab"
-        lab_app.save_assets(
-            [
-                lab_app.normalize_asset(first, uploader="admin"),
-                lab_app.normalize_asset(second, uploader="admin"),
-                lab_app.normalize_asset(third, uploader="admin"),
-            ]
-        )
+        assets = [
+            lab_app.normalize_asset(first, uploader="admin"),
+            lab_app.normalize_asset(second, uploader="admin"),
+            lab_app.normalize_asset(third, uploader="admin"),
+        ]
+        lab_app.save_assets(assets)
 
         response = self.client.get(
             "/",
@@ -733,8 +740,12 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
         self.assertIn("3140101-003", page)
-        self.assertNotIn("LOW-PRICE", page)
-        self.assertNotIn("OTHER-PLACE", page)
+        self.assertIn("LOW-PRICE", page)
+        self.assertIn("OTHER-PLACE", page)
+        self.assert_asset_initial_visibility(page, assets[0], True)
+        self.assert_asset_initial_visibility(page, assets[1], False)
+        self.assert_asset_initial_visibility(page, assets[2], False)
+        self.assertIn("目前顯示 1 / 共 3 筆財產", page)
 
     def test_multi_field_filters_can_use_or_logic(self):
         self.login()
@@ -747,13 +758,12 @@ class LabManagementSmokeTest(unittest.TestCase):
         third = self.sample_asset()
         third["取得日期"] = "110.01.01"
         third["財產編號"] = "YEAR-110"
-        lab_app.save_assets(
-            [
-                lab_app.normalize_asset(first, uploader="admin"),
-                lab_app.normalize_asset(second, uploader="admin"),
-                lab_app.normalize_asset(third, uploader="admin"),
-            ]
-        )
+        assets = [
+            lab_app.normalize_asset(first, uploader="admin"),
+            lab_app.normalize_asset(second, uploader="admin"),
+            lab_app.normalize_asset(third, uploader="admin"),
+        ]
+        lab_app.save_assets(assets)
 
         response = self.client.get(
             "/",
@@ -772,7 +782,10 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn('<option value="or" selected>OR</option>', page)
         self.assertIn("YEAR-108", page)
         self.assertIn("YEAR-109", page)
-        self.assertNotIn("YEAR-110", page)
+        self.assertIn("YEAR-110", page)
+        self.assert_asset_initial_visibility(page, assets[0], True)
+        self.assert_asset_initial_visibility(page, assets[1], True)
+        self.assert_asset_initial_visibility(page, assets[2], False)
 
         response = self.client.get(
             "/",
@@ -788,9 +801,13 @@ class LabManagementSmokeTest(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
-        self.assertNotIn("YEAR-108", page)
-        self.assertNotIn("YEAR-109", page)
-        self.assertNotIn("YEAR-110", page)
+        self.assertIn("YEAR-108", page)
+        self.assertIn("YEAR-109", page)
+        self.assertIn("YEAR-110", page)
+        self.assert_asset_initial_visibility(page, assets[0], False)
+        self.assert_asset_initial_visibility(page, assets[1], False)
+        self.assert_asset_initial_visibility(page, assets[2], False)
+        self.assertIn('data-initial-visible-count="0"', page)
 
     def test_filter_options_use_database_values_for_select_fields(self):
         self.login()
@@ -861,7 +878,9 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
         self.assertIn("STATUS-EXACT", page)
-        self.assertNotIn("STATUS-SUGGESTED", page)
+        self.assertIn("STATUS-SUGGESTED", page)
+        self.assert_asset_initial_visibility(page, exact_asset, True)
+        self.assert_asset_initial_visibility(page, suggested_asset, False)
         operator_markup = page.split('<select name="filter_op">', 1)[1].split("</select>", 1)[0]
         self.assertIn('<option value="equals" selected>等於</option>', operator_markup)
         self.assertNotIn('value="contains"', operator_markup)

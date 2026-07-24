@@ -4,7 +4,7 @@
 <section class="page-head">
   <div>
     <h1>財產清單</h1>
-    <p id="asset-count-summary" data-total-count="{{ assets|length }}">目前共有 {{ assets|length }} 筆財產。</p>
+    <p id="asset-count-summary" data-total-count="{{ assets|length }}" data-initial-visible-count="{{ initial_visible_count }}">{% if initial_visible_count == assets|length %}目前共有 {{ assets|length }} 筆財產。{% else %}目前顯示 {{ initial_visible_count }} / 共 {{ assets|length }} 筆財產。{% endif %}</p>
   </div>
   {% if is_admin %}
     <div class="button-row">
@@ -334,11 +334,6 @@
       }
     });
 
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      applyLiveFilters();
-      scheduleActivityLog();
-    });
 
     updateRemoveButtons();
     syncAllFilterControls();
@@ -379,9 +374,11 @@
           {% set preview_photos = asset_preview_urls(asset) %}
           <tr
             class="asset-row{% if preview_photos %} has-photo-preview{% endif %}"
+            data-asset-id="{{ asset.id }}" data-initially-visible="{{ 'true' if asset.id in initial_visible_asset_ids else 'false' }}"
             data-search-text="{{ asset_live_search_text(asset) }}"
             data-filter-values='{{ asset_live_filter_values(asset)|tojson }}'
             {% if preview_photos %}data-preview-photos='{{ preview_photos|tojson }}'{% endif %}
+            {% if asset.id not in initial_visible_asset_ids %}hidden{% endif %}
           >
             {% if is_admin %}
               <td class="select-col">
@@ -422,7 +419,7 @@
       </tbody>
     </table>
   </div>
-  <section class="empty-state live-empty-state" id="live-empty-state" hidden>
+  <section class="empty-state live-empty-state" id="live-empty-state" {% if initial_visible_count > 0 %}hidden{% endif %}>
     <h2>沒有符合條件的財產資料</h2>
     <p>請調整搜尋或篩選條件。</p>
   </section>

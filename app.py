@@ -1054,19 +1054,28 @@ def asset_matches_condition(asset: dict, condition: dict) -> bool:
     return False
 
 
-def visible_assets(query: str, filters: list[dict], filter_logic: str = "and") -> list[dict]:
-    assets = load_assets()
+def filter_assets(
+    assets: list[dict],
+    query: str,
+    filters: list[dict],
+    filter_logic: str = "and",
+) -> list[dict]:
+    filtered = list(assets)
     if query:
         lowered = query.lower()
-        assets = [
+        filtered = [
             asset
-            for asset in assets
+            for asset in filtered
             if any(lowered in str(asset.get(field, "")).lower() for field in FILTER_FIELDS)
         ]
     if filters:
         matcher = any if filter_logic == "or" else all
-        assets = [asset for asset in assets if matcher(asset_matches_condition(asset, item) for item in filters)]
-    return assets
+        filtered = [asset for asset in filtered if matcher(asset_matches_condition(asset, item) for item in filters)]
+    return filtered
+
+
+def visible_assets(query: str, filters: list[dict], filter_logic: str = "and") -> list[dict]:
+    return filter_assets(load_assets(), query, filters, filter_logic)
 
 
 def filter_rows(filters: list[dict], minimum_rows: int = 1) -> list[dict]:
@@ -1180,7 +1189,9 @@ def index():
     query = request.args.get("q", "").strip()
     filters = parse_filter_conditions(request.args)
     filter_logic = parse_filter_logic(request.args)
-    assets = visible_assets(query, filters, filter_logic)
+    assets = load_assets()
+    initial_visible_assets = filter_assets(assets, query, filters, filter_logic)
+    initial_visible_asset_ids = {asset.get("id") for asset in initial_visible_assets}
     detail_parts = []
     if query:
         detail_parts.append(f"搜尋：{query}")
@@ -1191,9 +1202,17 @@ def index():
     log_activity(
         "瀏覽財產清單",
         detail="；".join(detail_parts) if detail_parts else "未使用搜尋或篩選",
-        metadata={"query": query, "filters": filters, "filter_logic": filter_logic, "result_count": len(assets)},
+        metadata={"query": query, "filters": filters, "filter_logic": filter_logic, "result_count": len(initial_visible_assets)},
     )
-    return render_template("index.html", assets=assets, query=query, filters=filter_rows(filters), filter_logic=filter_logic)
+    return render_template(
+        "index.html",
+        assets=assets,
+        initial_visible_asset_ids=initial_visible_asset_ids,
+        initial_visible_count=len(initial_visible_assets),
+        query=query,
+        filters=filter_rows(filters),
+        filter_logic=filter_logic,
+    )
 
 
 @app.post("/activity/search")
