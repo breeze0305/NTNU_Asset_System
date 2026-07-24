@@ -135,8 +135,9 @@
         if (operator === 'lt') return actualNumber < expectedNumber;
         if (operator === 'lte') return actualNumber <= expectedNumber;
       }
+      if (operator === 'contains') return actualText.includes(expectedText);
       if (operator === 'equals') return actualText === expectedText;
-      return actualText.includes(expectedText);
+      return false;
     }
 
     function activeConditions() {

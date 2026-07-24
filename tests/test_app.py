@@ -129,9 +129,10 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn(f'{json.dumps("select")}: {json.dumps(["equals"])}', page)
         self.assertIn("if (kind === 'select') return String(fieldValue || '') === String(expectedValue || '');", page)
         self.assertIn(
-            f'{json.dumps("text")}: {json.dumps(["contains", "equals", "gt", "gte", "lt", "lte"])}',
+            f'{json.dumps("text")}: {json.dumps(["contains", "equals"])}',
             page,
         )
+        self.assertIn("if (operator === 'contains') return actualText.includes(expectedText);", page)
         operator_markup = page.split('<select name="filter_op">', 1)[1].split("</select>", 1)[0]
         self.assertIn('<option value="equals" selected>等於</option>', operator_markup)
         self.assertNotIn('value="contains"', operator_markup)
@@ -748,6 +749,9 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertEqual(
             lab_app.normalize_filter_condition("財產名稱", "contains", "個人")["op"],
             "contains",
+        )
+        self.assertIsNone(
+            lab_app.normalize_filter_condition("財產名稱", "gt", "個人")
         )
         self.assertIsNone(lab_app.normalize_filter_condition("金額", "contains", "37"))
         self.assertIsNone(lab_app.normalize_filter_condition("取得日期", "contains", "113"))

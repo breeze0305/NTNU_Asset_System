@@ -110,7 +110,7 @@ FILTER_OPERATORS_BY_KIND = {
     "date": ("equals", "gte", "lte", "gt", "lt"),
     "number": ("equals", "gt", "gte", "lt", "lte"),
     "select": ("equals",),
-    "text": ("contains", "equals", "gt", "gte", "lt", "lte"),
+    "text": ("contains", "equals"),
 }
 FILTER_LOGIC_OPTIONS = [("and", "AND"), ("or", "OR")]
 DATE_FILTER_FIELDS = {"取得日期"}
@@ -953,19 +953,6 @@ def asset_matches_condition(asset: dict, condition: dict) -> bool:
         return expected.lower() in actual.lower()
     if operator == "equals":
         return actual == expected
-
-    actual_number = parse_number(actual)
-    expected_number = parse_number(expected)
-    if actual_number is None or expected_number is None:
-        return False
-    if operator == "gt":
-        return actual_number > expected_number
-    if operator == "gte":
-        return actual_number >= expected_number
-    if operator == "lt":
-        return actual_number < expected_number
-    if operator == "lte":
-        return actual_number <= expected_number
     return False
 
 
