@@ -5,6 +5,7 @@ import threading
 import time
 import unittest
 import zipfile
+from unittest.mock import patch
 from io import BytesIO
 from datetime import datetime
 from pathlib import Path
@@ -851,6 +852,32 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assert_asset_initial_visibility(page, assets[1], False)
         self.assert_asset_initial_visibility(page, assets[2], False)
         self.assertIn('data-initial-visible-count="0"', page)
+
+    def test_filter_options_only_load_assets_on_index(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
+        self.login()
+
+        with patch.object(lab_app, "load_assets", wraps=lab_app.load_assets) as mocked_load:
+            response = self.client.get(f"/assets/{asset['id']}")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(mocked_load.call_count, 1)
+
+        with patch.object(lab_app, "load_assets", wraps=lab_app.load_assets) as mocked_load:
+            response = self.client.get("/admin/users")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(mocked_load.call_count, 0)
+
+        with patch.object(lab_app, "load_assets", wraps=lab_app.load_assets) as mocked_load:
+            response = self.client.get("/")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(mocked_load.call_count, 1)
+
+        self.client.post("/logout")
+        with patch.object(lab_app, "load_assets", wraps=lab_app.load_assets) as mocked_load:
+            response = self.client.get("/login")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(mocked_load.call_count, 0)
 
     def test_filter_options_use_database_values_for_select_fields(self):
         self.login()

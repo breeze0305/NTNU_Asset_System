@@ -1091,16 +1091,16 @@ def filter_field_kinds() -> dict[str, str]:
     return {field: filter_field_kind(field) for field in FILTER_FIELDS}
 
 
-def filter_value_options() -> dict[str, list[str]]:
-    assets = load_assets()
-    options = {field: [] for field in SELECT_FILTER_FIELDS}
+def filter_value_options(assets: list[dict]) -> dict[str, list[str]]:
+    options = {field: set() for field in SELECT_FILTER_FIELDS}
     for asset in assets:
         for field in SELECT_FILTER_FIELDS:
             value = str(asset.get(field, "")).strip()
-            if value and value not in options[field]:
-                options[field].append(value)
-    options[STATUS_FIELD] = list(STATUS_OPTIONS)
-    return {field: sorted(values) for field, values in options.items()}
+            if value:
+                options[field].add(value)
+    sorted_options = {field: sorted(values) for field, values in options.items()}
+    sorted_options[STATUS_FIELD] = list(STATUS_OPTIONS)
+    return sorted_options
 
 
 def asset_preview_urls(asset: dict) -> list[str]:
@@ -1141,7 +1141,6 @@ def inject_globals():
         "filter_operators_by_kind": FILTER_OPERATORS_BY_KIND,
         "filter_logic_options": FILTER_LOGIC_OPTIONS,
         "filter_field_kinds": filter_field_kinds(),
-        "filter_value_options": {} if system_admin else filter_value_options(),
         "status_options": STATUS_OPTIONS,
         "role_options": ORG_ROLE_OPTIONS,
         "current_user": user,
@@ -1209,6 +1208,7 @@ def index():
     return render_template(
         "index.html",
         assets=assets,
+        filter_value_options=filter_value_options(assets),
         initial_visible_asset_ids=initial_visible_asset_ids,
         initial_visible_count=len(initial_visible_assets),
         query=query,
