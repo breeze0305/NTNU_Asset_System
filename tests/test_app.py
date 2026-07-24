@@ -412,23 +412,43 @@ class LabManagementSmokeTest(unittest.TestCase):
 
     def test_global_admin_can_change_own_password(self):
         self.login("system-admin", "admin")
+        before = next(user for user in lab_app.load_users() if user["username"] == "system-admin")
+        old_session_version = before["session_version"]
+
         response = self.client.post(
             "/admin/account/password",
             data={"password": "new-admin-pass", "password_confirm": "new-admin-pass"},
             follow_redirects=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("已更新全域 Admin 密碼", response.get_data(as_text=True))
+        page = response.get_data(as_text=True)
+        self.assertIn("已更新全域 Admin 密碼", page)
+        self.assertIn("請重新登入", page)
+        with self.client.session_transaction() as login_session:
+            self.assertNotIn("username", login_session)
 
-        self.client.post("/logout")
+        after = next(user for user in lab_app.load_users() if user["username"] == "system-admin")
+        self.assertNotEqual(after["session_version"], old_session_version)
         response = self.login("system-admin", "admin")
         self.assertIn("帳號或密碼錯誤", response.get_data(as_text=True))
         response = self.login("system-admin", "new-admin-pass")
         self.assertEqual(response.status_code, 200)
         self.assertIn("組織管理", response.get_data(as_text=True))
 
-    def test_global_admin_password_update_requires_confirmation(self):
+    def test_global_admin_password_update_rejects_same_or_mismatched_password(self):
         self.login("system-admin", "admin")
+        before = next(user for user in lab_app.load_users() if user["username"] == "system-admin")
+
+        response = self.client.post(
+            "/admin/account/password",
+            data={"password": "admin", "password_confirm": "admin"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("新密碼不能與目前密碼相同", response.get_data(as_text=True))
+        after_same = next(user for user in lab_app.load_users() if user["username"] == "system-admin")
+        self.assertEqual(after_same["session_version"], before["session_version"])
+
         response = self.client.post(
             "/admin/account/password",
             data={"password": "one", "password_confirm": "two"},
@@ -441,6 +461,124 @@ class LabManagementSmokeTest(unittest.TestCase):
         response = self.login("system-admin", "admin")
         self.assertEqual(response.status_code, 200)
         self.assertIn("組織管理", response.get_data(as_text=True))
+
+    def test_global_admin_reset_invalidates_manager_sessions(self):
+        self.create_org_user("other-manager", "old-manager-pass", "manager", "aiot-lab")
+        manager_client = lab_app.app.test_client()
+        response = manager_client.post(
+            "/login",
+            data={"username": "other-manager", "password": "old-manager-pass"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("財產清單", response.get_data(as_text=True))
+
+        self.login("system-admin", "admin")
+        manager = next(user for user in lab_app.load_users() if user["username"] == "other-manager")
+        old_session_version = manager["session_version"]
+
+        response = self.client.post(
+            f"/admin/organizations/aiot-lab/managers/{manager['id']}/update",
+            data={"password": "old-manager-pass"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("新密碼不能與目前密碼相同", response.get_data(as_text=True))
+        unchanged = next(user for user in lab_app.load_users() if user["id"] == manager["id"])
+        self.assertEqual(unchanged["session_version"], old_session_version)
+        self.assertEqual(manager_client.get("/").status_code, 200)
+
+        response = self.client.post(
+            f"/admin/organizations/aiot-lab/managers/{manager['id']}/update",
+            data={"password": "new-manager-pass"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已更新 Manager", response.get_data(as_text=True))
+        changed = next(user for user in lab_app.load_users() if user["id"] == manager["id"])
+        self.assertNotEqual(changed["session_version"], old_session_version)
+
+        response = manager_client.get("/", follow_redirects=False)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+        response = manager_client.post(
+            "/login",
+            data={"username": "other-manager", "password": "old-manager-pass"},
+        )
+        self.assertIn("帳號或密碼錯誤", response.get_data(as_text=True))
+        response = manager_client.post(
+            "/login",
+            data={"username": "other-manager", "password": "new-manager-pass"},
+            follow_redirects=True,
+        )
+        self.assertIn("財產清單", response.get_data(as_text=True))
+
+    def test_org_manager_reset_rejects_same_password_and_invalidates_viewer(self):
+        self.create_viewer()
+        viewer_client = lab_app.app.test_client()
+        response = viewer_client.post(
+            "/login",
+            data={"username": "viewer", "password": "viewer"},
+            follow_redirects=True,
+        )
+        self.assertIn("財產清單", response.get_data(as_text=True))
+
+        self.login()
+        viewer = next(user for user in lab_app.load_users() if user["username"] == "viewer")
+        old_session_version = viewer["session_version"]
+        response = self.client.post(
+            f"/admin/users/{viewer['id']}/update",
+            data={"role": "uploader", "password": "viewer"},
+            follow_redirects=True,
+        )
+        self.assertIn("新密碼不能與目前密碼相同", response.get_data(as_text=True))
+        unchanged = next(user for user in lab_app.load_users() if user["id"] == viewer["id"])
+        self.assertEqual(unchanged["role"], "viewer")
+        self.assertEqual(unchanged["session_version"], old_session_version)
+        self.assertEqual(viewer_client.get("/").status_code, 200)
+
+        response = self.client.post(
+            f"/admin/users/{viewer['id']}/update",
+            data={"role": "viewer", "password": "new-viewer-pass"},
+            follow_redirects=True,
+        )
+        self.assertIn("已更新使用者", response.get_data(as_text=True))
+        changed = next(user for user in lab_app.load_users() if user["id"] == viewer["id"])
+        self.assertNotEqual(changed["session_version"], old_session_version)
+
+        response = viewer_client.get("/", follow_redirects=False)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+        response = viewer_client.post(
+            "/login",
+            data={"username": "viewer", "password": "viewer"},
+        )
+        self.assertIn("帳號或密碼錯誤", response.get_data(as_text=True))
+        response = viewer_client.post(
+            "/login",
+            data={"username": "viewer", "password": "new-viewer-pass"},
+            follow_redirects=True,
+        )
+        self.assertIn("財產清單", response.get_data(as_text=True))
+
+    def test_org_manager_changing_own_password_logs_out(self):
+        self.login()
+        manager = next(user for user in lab_app.load_users() if user["username"] == "admin")
+        response = self.client.post(
+            f"/admin/users/{manager['id']}/update",
+            data={"role": "manager", "password": "new-manager-pass"},
+            follow_redirects=True,
+        )
+        page = response.get_data(as_text=True)
+        self.assertIn("已更新使用者密碼", page)
+        self.assertIn("請重新登入", page)
+        with self.client.session_transaction() as login_session:
+            self.assertNotIn("username", login_session)
+
+        response = self.login("admin", "admin")
+        self.assertIn("帳號或密碼錯誤", response.get_data(as_text=True))
+        response = self.login("admin", "new-manager-pass")
+        self.assertIn("財產清單", response.get_data(as_text=True))
 
     def test_organizations_have_isolated_assets_photos_and_logs(self):
         lab_app.save_assets([lab_app.normalize_asset({**self.sample_asset(), "財產編號": "AIOT-ONLY"}, uploader="admin")])

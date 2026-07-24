@@ -229,6 +229,10 @@ def now_text() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def new_session_version() -> str:
+    return uuid4().hex
+
+
 def today_asset_date() -> str:
     today = datetime.now()
     return f"{today.year - 1911:03d}.{today.month:02d}.{today.day:02d}"
@@ -395,6 +399,7 @@ def ensure_global_admin(users: list[dict]) -> bool:
             "id": uuid4().hex,
             "username": username,
             "password_hash": generate_password_hash("admin"),
+            "session_version": new_session_version(),
             "role": GLOBAL_ADMIN_ROLE,
             "scope": "global",
             "organization": "",
@@ -416,6 +421,8 @@ def migrate_users(users: list[dict]) -> tuple[list[dict], bool]:
         user.setdefault("id", uuid4().hex)
         user.setdefault("created_at", now_text())
         user.setdefault("updated_at", user.get("created_at", now_text()))
+        if not user.get("session_version"):
+            user["session_version"] = new_session_version()
         role = user.get("role", "viewer")
         if role == GLOBAL_ADMIN_ROLE and user.get("scope") != "global":
             role = "manager"
@@ -461,6 +468,7 @@ def ensure_storage() -> None:
                     "id": "admin",
                     "username": "admin",
                     "password_hash": generate_password_hash("admin"),
+                    "session_version": new_session_version(),
                     "role": "manager",
                     "organization": DEFAULT_ORG_SLUG,
                     "created_at": now_text(),
@@ -498,6 +506,16 @@ def clear_login_failure_state(user: dict) -> bool:
             user.pop(field, None)
             changed = True
     return changed
+
+
+def update_user_password(user: dict, password: str) -> bool:
+    if check_password_hash(user.get("password_hash", ""), password):
+        return False
+    user["password_hash"] = generate_password_hash(password)
+    user["session_version"] = new_session_version()
+    user["updated_at"] = now_text()
+    clear_login_failure_state(user)
+    return True
 
 
 def login_is_locked(user: dict, now: datetime) -> bool:
@@ -878,7 +896,15 @@ def current_user() -> dict | None:
     username = session.get("username")
     if not username:
         return None
-    return next((user for user in load_users() if user.get("username") == username), None)
+    user = next((item for item in load_users() if item.get("username") == username), None)
+    if (
+        not user
+        or not session.get("session_version")
+        or session.get("session_version") != user.get("session_version")
+    ):
+        session.clear()
+        return None
+    return user
 
 
 def is_admin() -> bool:
@@ -1619,7 +1645,9 @@ def login():
                 if state_changed:
                     user["updated_at"] = login_timestamp(now)
                     save_users(users)
+                session.clear()
                 session["username"] = user["username"]
+                session["session_version"] = user["session_version"]
                 log_activity(
                     "登入成功",
                     username=user.get("username"),
@@ -2131,6 +2159,7 @@ def organizations():
                 "id": uuid4().hex,
                 "username": manager_username,
                 "password_hash": generate_password_hash(manager_password),
+                "session_version": new_session_version(),
                 "role": "manager",
                 "organization": slug,
                 "created_at": now,
@@ -2165,12 +2194,22 @@ def system_admin_password_update():
     user = next((item for item in users if item.get("username") == session.get("username") and item.get("role") == GLOBAL_ADMIN_ROLE), None)
     if not user:
         abort(404)
-    user["password_hash"] = generate_password_hash(password)
-    user["updated_at"] = now_text()
+    if not update_user_password(user, password):
+        flash("新密碼不能與目前密碼相同。", "error")
+        return redirect(url_for("organizations"))
     save_users(users)
-    log_activity("更新全域 Admin 密碼", target_type="user", target_id=user.get("id", ""), target_name=user.get("username", ""), detail="全域 Admin 更新自己的密碼")
-    flash("已更新全域 Admin 密碼。", "success")
-    return redirect(url_for("organizations"))
+    log_activity(
+        "更新全域 Admin 密碼",
+        target_type="user",
+        target_id=user.get("id", ""),
+        target_name=user.get("username", ""),
+        detail="全域 Admin 更新自己的密碼",
+        username=user.get("username", ""),
+        role=GLOBAL_ADMIN_ROLE,
+    )
+    session.clear()
+    flash("已更新全域 Admin 密碼，請重新登入。", "success")
+    return redirect(url_for("login"))
 
 
 @app.post("/admin/organizations/<org_slug>/managers")
@@ -2193,6 +2232,7 @@ def organization_manager_create(org_slug: str):
             "id": uuid4().hex,
             "username": username,
             "password_hash": generate_password_hash(password),
+            "session_version": new_session_version(),
             "role": "manager",
             "organization": organization["slug"],
             "created_at": now_text(),
@@ -2219,8 +2259,9 @@ def organization_manager_update(org_slug: str, user_id: str):
     user = next((item for item in users if item.get("id") == user_id and item.get("organization") == organization["slug"] and item.get("role") == "manager"), None)
     if not user:
         abort(404)
-    user["password_hash"] = generate_password_hash(password)
-    user["updated_at"] = now_text()
+    if not update_user_password(user, password):
+        flash("新密碼不能與目前密碼相同。", "error")
+        return redirect(url_for("organizations"))
     save_users(users)
     log_activity("更新組織 Manager", target_type="user", target_id=user_id, target_name=user.get("username", ""), detail=f"更新 {organization['name']} Manager 密碼")
     flash("已更新 Manager。", "success")
@@ -2285,6 +2326,7 @@ def users():
                 "id": uuid4().hex,
                 "username": username,
                 "password_hash": generate_password_hash(password),
+                "session_version": new_session_version(),
                 "role": role if role in VALID_ORG_ROLES else "viewer",
                 "organization": org_slug,
                 "created_at": now_text(),
@@ -2310,23 +2352,46 @@ def user_update(user_id: str):
     password = request.form.get("password", "")
     old_role = user.get("role", "viewer")
     new_role = role if role in VALID_ORG_ROLES else "viewer"
+    if password and check_password_hash(user.get("password_hash", ""), password):
+        flash("新密碼不能與目前密碼相同。", "error")
+        return redirect(url_for("users"))
     if old_role == "manager" and new_role != "manager":
         manager_count = sum(1 for item in users if item.get("role") == "manager" and item.get("organization") == org_slug)
         if manager_count <= 1:
             flash("至少需要保留一個 Manager。", "warning")
             return redirect(url_for("users"))
+
+    actor_username = session.get("username", "")
+    actor = next((item for item in users if item.get("username") == actor_username), None)
+    actor_role = actor.get("role", "manager") if actor else "manager"
+    self_password_change = bool(password and user.get("username") == actor_username)
+
     user["role"] = new_role
     password_changed = bool(password)
     if password:
-        user["password_hash"] = generate_password_hash(password)
-    user["updated_at"] = now_text()
+        update_user_password(user, password)
+    else:
+        user["updated_at"] = now_text()
     save_users(users)
     changes = []
     if old_role != new_role:
         changes.append(f"角色 {old_role} -> {new_role}")
     if password_changed:
         changes.append("更新密碼")
-    log_activity("更新使用者", target_type="user", target_id=user_id, target_name=user.get("username", ""), detail="；".join(changes) if changes else "未變更欄位")
+    log_activity(
+        "更新使用者",
+        target_type="user",
+        target_id=user_id,
+        target_name=user.get("username", ""),
+        detail="；".join(changes) if changes else "未變更欄位",
+        username=actor_username,
+        role=actor_role,
+        org_slug=org_slug,
+    )
+    if self_password_change:
+        session.clear()
+        flash("已更新使用者密碼，請重新登入。", "success")
+        return redirect(url_for("login"))
     flash("已更新使用者。", "success")
     return redirect(url_for("users"))
 

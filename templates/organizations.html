@@ -10,6 +10,7 @@
 
 <section class="section-block organization-account-section">
   <h2>全域 Admin 密碼</h2>
+  <p class="muted">新密碼不可與目前密碼相同；更新後會登出並要求重新登入。</p>
   <form class="user-form organization-form" method="post" action="{{ url_for('system_admin_password_update') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label><span>新密碼</span><input type="password" name="password" autocomplete="new-password" required></label>
