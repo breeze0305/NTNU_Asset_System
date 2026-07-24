@@ -14,7 +14,14 @@ import app as lab_app
 
 
 class LabManagementSmokeTest(unittest.TestCase):
+    def reset_backup_worker_state(self):
+        if lab_app._backup_worker_lock_file is not None:
+            lab_app.release_backup_worker_lock(lab_app._backup_worker_lock_file)
+        lab_app._backup_worker_lock_file = None
+        lab_app._backup_worker_started = False
+
     def setUp(self):
+        self.reset_backup_worker_state()
         self.tmpdir = tempfile.TemporaryDirectory()
         data_dir = Path(self.tmpdir.name) / "data"
         lab_app.DATA_DIR = data_dir
@@ -24,13 +31,13 @@ class LabManagementSmokeTest(unittest.TestCase):
         lab_app.ACTIVITY_LOGS_FILE = data_dir / "activity_logs.json"
         lab_app.BACKUPS_DIR = data_dir / "backups"
         lab_app.BACKUP_STATE_FILE = data_dir / "backup_state.json"
-        lab_app._backup_worker_started = False
         lab_app.app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
         lab_app.ensure_storage()
         lab_app.save_assets([])
         self.client = lab_app.app.test_client()
 
     def tearDown(self):
+        self.reset_backup_worker_state()
         self.tmpdir.cleanup()
 
     def login(self, username="admin", password="admin"):
@@ -1592,9 +1599,43 @@ class LabManagementSmokeTest(unittest.TestCase):
         self.assertIn("ZIP 解壓後總大小超過", response.get_data(as_text=True))
         self.assertEqual(lab_app.load_assets(), [])
 
-    def test_local_backup_zip_includes_data_and_prunes_old_backups(self):
-        lab_app.save_assets([lab_app.normalize_asset(self.sample_asset(), uploader="admin")])
+    def test_backup_worker_uses_single_cross_process_lock(self):
+        first_lock = lab_app.acquire_backup_worker_lock()
+        self.assertIsNotNone(first_lock)
+        try:
+            self.assertIsNone(lab_app.acquire_backup_worker_lock())
+        finally:
+            lab_app.release_backup_worker_lock(first_lock)
+
+        original_testing = lab_app.app.config["TESTING"]
+        try:
+            lab_app.app.config["TESTING"] = False
+            with patch.object(lab_app.threading, "Thread") as thread_class:
+                self.assertTrue(lab_app.start_backup_worker())
+                self.assertFalse(lab_app.start_backup_worker())
+                competing_lock = lab_app.acquire_backup_worker_lock()
+                try:
+                    self.assertIsNone(competing_lock)
+                finally:
+                    if competing_lock is not None:
+                        lab_app.release_backup_worker_lock(competing_lock)
+                thread_class.assert_called_once_with(
+                    target=lab_app.backup_worker_loop,
+                    name="lab-backup-worker",
+                    daemon=True,
+                )
+                thread_class.return_value.start.assert_called_once_with()
+        finally:
+            lab_app.app.config["TESTING"] = original_testing
+            self.reset_backup_worker_state()
+
+    def test_local_backup_zip_contains_only_assets_and_prunes_old_backups(self):
+        asset = lab_app.normalize_asset(self.sample_asset(), uploader="admin")
+        lab_app.save_assets([asset])
         lab_app.write_json(lab_app.org_activity_logs_file(), [{"action": "測試"}])
+        photo_dir = lab_app.org_photos_dir() / asset["id"]
+        photo_dir.mkdir(parents=True, exist_ok=True)
+        (photo_dir / "private.jpg").write_bytes(self.image_bytes("JPEG"))
         lab_app.org_backups_dir().mkdir(parents=True, exist_ok=True)
         for index in range(10):
             old_backup = lab_app.org_backups_dir() / f"lab-assets-backup-202601{index + 1:02d}-000000.zip"
@@ -1614,13 +1655,11 @@ class LabManagementSmokeTest(unittest.TestCase):
 
         with zipfile.ZipFile(backup_path) as zf:
             names = set(zf.namelist())
-            backup_users = json.loads(zf.read("users.json").decode("utf-8"))
-        self.assertIn("assets.json", names)
-        self.assertIn("users.json", names)
-        self.assertIn("activity_logs.json", names)
-        self.assertTrue(all(user.get("organization") == "aiot-lab" for user in backup_users))
-        self.assertFalse(any(user.get("role") == "admin" for user in backup_users))
-        self.assertFalse(any(name.startswith("backups/") for name in names))
+            backup_assets = json.loads(zf.read("assets.json").decode("utf-8"))
+        self.assertEqual(names, {"assets.json"})
+        self.assertEqual(len(backup_assets), 1)
+        self.assertEqual(backup_assets[0]["id"], asset["id"])
+        self.assertNotIn("password_hash", json.dumps(backup_assets))
 
 
 if __name__ == "__main__":

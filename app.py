@@ -57,6 +57,8 @@ BACKUP_INTERVAL_DAYS = 4
 BACKUP_CHECK_SECONDS = 60 * 60
 MAX_BACKUPS = 8
 _backup_worker_started = False
+_backup_worker_lock_file = None
+_backup_worker_start_lock = threading.Lock()
 APP_HOST = "0.0.0.0"
 APP_PORT = 5007
 APP_DEBUG = False
@@ -547,27 +549,13 @@ def create_data_backup(created_at: datetime | None = None, org_slug: str | None 
     ensure_storage()
     created_at = created_at or datetime.now()
     org_slug = normalize_org_slug(org_slug or DEFAULT_ORG_SLUG)
-    source_dir = org_data_dir(org_slug)
+    assets_file = org_assets_file(org_slug)
     backup_dir = org_backups_dir(org_slug)
     backup_dir.mkdir(parents=True, exist_ok=True)
     target = backup_dir / backup_filename(created_at)
     temp_target = target.with_suffix(".zip.tmp")
     with zipfile.ZipFile(temp_target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in source_dir.rglob("*"):
-            if not path.is_file():
-                continue
-            relative = path.relative_to(source_dir)
-            if relative.parts and relative.parts[0] == "backups":
-                continue
-            if path == temp_target or path.suffix == ".tmp":
-                continue
-            zf.write(path, relative.as_posix())
-        organization_users = [
-            user
-            for user in load_users()
-            if user.get("organization") == org_slug and user.get("role") != GLOBAL_ADMIN_ROLE
-        ]
-        zf.writestr("users.json", json.dumps(organization_users, ensure_ascii=False, indent=2) + "\n")
+        zf.write(assets_file, "assets.json")
     temp_target.replace(target)
     write_json(
         org_backup_state_file(org_slug),
@@ -596,13 +584,51 @@ def backup_worker_loop() -> None:
         time.sleep(BACKUP_CHECK_SECONDS)
 
 
-def start_backup_worker() -> None:
-    global _backup_worker_started
-    if _backup_worker_started or app.config.get("TESTING"):
-        return
-    _backup_worker_started = True
-    thread = threading.Thread(target=backup_worker_loop, name="lab-backup-worker", daemon=True)
-    thread.start()
+def backup_worker_lock_path() -> Path:
+    return DATA_DIR / ".backup-worker.lock"
+
+
+def acquire_backup_worker_lock():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    lock_file = backup_worker_lock_path().open("a+", encoding="utf-8")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock_file.close()
+        return None
+    return lock_file
+
+
+def release_backup_worker_lock(lock_file) -> None:
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    finally:
+        lock_file.close()
+
+
+def start_backup_worker() -> bool:
+    global _backup_worker_lock_file, _backup_worker_started
+    if app.config.get("TESTING"):
+        return False
+    with _backup_worker_start_lock:
+        if _backup_worker_started:
+            return False
+        lock_file = acquire_backup_worker_lock()
+        if lock_file is None:
+            return False
+        thread = threading.Thread(
+            target=backup_worker_loop,
+            name="lab-backup-worker",
+            daemon=True,
+        )
+        try:
+            thread.start()
+        except Exception:
+            release_backup_worker_lock(lock_file)
+            raise
+        _backup_worker_lock_file = lock_file
+        _backup_worker_started = True
+        return True
 
 
 def reindex_assets(assets: list[dict]) -> bool:
