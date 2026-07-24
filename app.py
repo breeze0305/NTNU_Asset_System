@@ -1047,10 +1047,12 @@ def asset_matches_condition(asset: dict, condition: dict) -> bool:
     if field in SELECT_FILTER_FIELDS:
         return actual == expected
 
+    actual_text = actual.strip().lower()
+    expected_text = expected.strip().lower()
     if operator == "contains":
-        return expected.lower() in actual.lower()
+        return expected_text in actual_text
     if operator == "equals":
-        return actual == expected
+        return actual_text == expected_text
     return False
 
 

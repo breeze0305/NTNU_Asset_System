@@ -706,6 +706,49 @@ class LabManagementSmokeTest(unittest.TestCase):
             self.assertIn(action, actions)
 
 
+    def test_text_filter_equality_matches_frontend_case_rules(self):
+        raw = self.sample_asset()
+        asset = lab_app.normalize_asset(raw, uploader="admin")
+        asset["財產名稱"] = " ASUS Workstation "
+        asset["型式"] = "Model-A"
+
+        self.assertTrue(
+            lab_app.asset_matches_condition(
+                asset,
+                {"field": "財產名稱", "op": "equals", "value": "asus workstation"},
+            )
+        )
+        self.assertTrue(
+            lab_app.asset_matches_condition(
+                asset,
+                {"field": "財產名稱", "op": "contains", "value": "WORKSTATION"},
+            )
+        )
+        self.assertFalse(
+            lab_app.asset_matches_condition(
+                asset,
+                {"field": "型式", "op": "equals", "value": "model-a"},
+            )
+        )
+
+        lab_app.save_assets([asset])
+        self.login()
+        response = self.client.get(
+            "/",
+            query_string=[
+                ("filter_field", "財產名稱"),
+                ("filter_op", "equals"),
+                ("filter_value", "asus workstation"),
+            ],
+        )
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assert_asset_initial_visibility(page, asset, True)
+        self.assertEqual(
+            lab_app.load_activity_logs()[-1]["metadata"]["result_count"],
+            1,
+        )
+
     def test_multi_field_filters_are_combined(self):
         self.login()
         first = self.sample_asset()
