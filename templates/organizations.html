@@ -23,7 +23,7 @@
   <h2>建立組織</h2>
   <form class="user-form organization-form" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label><span>組織名稱</span><input name="name" placeholder="例如 aiot-lab" required></label>
+    <label><span>組織名稱</span><input name="name" placeholder="例如 example-org" required></label>
     <label><span>組織代號</span><input name="slug" placeholder="留空會由名稱產生"></label>
     <label><span>第一個 Manager 帳號</span><input name="manager_username" required></label>
     <label><span>Manager 密碼</span><input type="password" name="manager_password" required></label>

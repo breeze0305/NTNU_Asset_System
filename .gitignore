@@ -6,12 +6,4 @@ instance/
 .flaskenv
 .DS_Store
 # Runtime data
-data/assets.json
-data/users.json
-data/activity_logs.json
-data/organizations.json
-data/global_activity_logs.json
-data/organizations/
-data/backup_state.json
-data/backups/
-data/photos/*
+/data/

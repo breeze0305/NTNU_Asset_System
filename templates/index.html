@@ -53,7 +53,7 @@
         <label class="filter-value-label">
           <span>值</span>
           <span class="filter-value-control" data-current-value="{{ row.value }}">
-            <input name="filter_value" value="{{ row.value }}" placeholder="例如 2000 或 aiot-lab">
+            <input name="filter_value" value="{{ row.value }}" placeholder="例如 2000 或範例地點">
           </span>
         </label>
         <button class="button icon-button filter-remove" type="button" aria-label="移除篩選條件" title="移除篩選條件">-</button>
@@ -208,7 +208,7 @@
         control = document.createElement('input');
         control.type = kind === 'date' ? 'date' : (kind === 'number' ? 'number' : 'text');
         if (kind === 'number') control.step = 'any';
-        control.placeholder = kind === 'date' ? '選擇日期' : (kind === 'number' ? '輸入數字' : '例如 2000 或 aiot-lab');
+        control.placeholder = kind === 'date' ? '選擇日期' : (kind === 'number' ? '輸入數字' : '例如 2000 或範例地點');
       }
       control.name = 'filter_value';
       control.value = currentValue;
